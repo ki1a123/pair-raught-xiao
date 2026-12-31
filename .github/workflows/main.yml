@@ -50,6 +50,15 @@ jobs:
           pip install -r zephyr/scripts/requirements.txt
           pip install -r nrf/scripts/requirements.txt
 
+      - name: Apply SDK patches
+        run: |
+          REPO_DIR="$GITHUB_WORKSPACE"
+          cd ~/ncs/v3.4.0/zephyr
+          for p in "$REPO_DIR"/patches/*.patch; do
+            echo "Applying $p"
+            git apply "$p"
+          done
+
       - name: Build firmware
         env:
           NCS_WORKSPACE: /home/runner/ncs/v3.4.0
