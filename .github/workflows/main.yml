@@ -1,0 +1,33 @@
+name: Build Pair-Raught for XIAO nRF52840
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/nrfconnect/sdk-nrf:v3.4.0
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check tools and build firmware
+        env:
+          NCS_WORKSPACE: /workdir
+        run: |
+          if ! command -v xxd >/dev/null 2>&1; then
+            apt-get update && apt-get install -y xxd
+          fi
+          chmod +x build.sh
+          ./build.sh switch2_ll xiao_ble/nrf52840
+
+      - name: Upload UF2 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pair-raught-xiao-nrf52840
+          path: switch2_ll/switch2_ll.uf2
+          if-no-files-found: error
