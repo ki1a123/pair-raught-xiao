@@ -24,12 +24,15 @@ jobs:
       - name: Install Zephyr SDK 0.16.8
         run: |
           cd ~
-          SDK_BASE="https://github.com"
-          SDK_FILE="zephyr-sdk-0.16.8_linux-x86_64_minimal.tar.xz"
-          wget -q "${SDK_BASE}/${SDK_FILE}"
-          tar xf "${SDK_FILE}"
-          rm "${SDK_FILE}"
-          ~/zephyr-sdk-0.16.8/setup.sh -t arm-zephyr-eabi -h -c
+          GH="https://github.com"
+          Z_ORG="zephyrproject-rtos"
+          Z_REPO="sdk-ng"
+          Z_VER="0.16.8"
+          Z_FILE="zephyr-sdk-${Z_VER}_linux-x86_64_minimal.tar.xz"
+          wget -q "${GH}/${Z_ORG}/${Z_REPO}/releases/download/v${Z_VER}/${Z_FILE}"
+          tar xf "${Z_FILE}"
+          rm "${Z_FILE}"
+          ~/zephyr-sdk-${Z_VER}/setup.sh -t arm-zephyr-eabi -h -c
 
       - name: Initialize nRF Connect SDK v3.4.0
         run: |
@@ -38,8 +41,10 @@ jobs:
           pip install --upgrade pip west
           mkdir -p ~/ncs/v3.4.0
           cd ~/ncs/v3.4.0
-          NCS_REPO="https://github.com"
-          west init -m "${NCS_REPO}" --mr v3.4.0
+          GH="https://github.com"
+          N_ORG="nrfconnect"
+          N_REPO="sdk-nrf"
+          west init -m "${GH}/${N_ORG}/${N_REPO}" --mr v3.4.0
           west update --narrow -o=--depth=1
           west zephyr-export
           pip install -r zephyr/scripts/requirements.txt
