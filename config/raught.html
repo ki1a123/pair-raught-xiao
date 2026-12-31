@@ -1,0 +1,2468 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pair-Raught</title>
+<script>
+  /* Before anything draws, so a light page does not flash dark first. */
+  try {
+    if (localStorage.getItem('theme') === 'light') {
+      document.documentElement.dataset.theme = 'light';
+    }
+  } catch (e) { /* storage blocked: dark */ }
+</script>
+<style>
+  /* Dark unless the toggle in the header asked for light. */
+  :root {
+    --bg:#16181c; --card:#1d2025; --line:#2c3037; --ink:#e9eaec;
+    --dim:#9aa0aa; --accent:#5b8def; --ok:#4cc47c; --bad:#f0776c;
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --bg: #fbfbfc; --card: #fff; --line: #e3e5ea; --ink: #1b1d21;
+    --dim: #676c76; --accent: #2f6feb; --ok: #12833a; --bad: #c3352b;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; }
+  main { max-width: 90rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  /* The cards flow into as many columns as fit, one on a phone. */
+  #panel { column-width: 26rem; column-gap: 1rem; }
+  #panel > section { break-inside: avoid; }
+  /* The cards in groups, one tab showing at a time. Above the columns, and on
+     a phone it scrolls sideways rather than wrapping. */
+  /* The line is drawn inside the bar, so the selected underline covers it
+     without overflowing, which would bring up a scroll bar. */
+  .tabs { column-span: all; display:flex; gap:.25rem; overflow-x:auto;
+          box-shadow:inset 0 -1px var(--line); margin-bottom:1rem; }
+  .tabs button { border:0; border-bottom:2px solid transparent; border-radius:0;
+                 background:none; color:var(--dim); padding:.55rem .9rem;
+                 white-space:nowrap; }
+  .tabs button:hover { color:var(--ink); }
+  .tabs button[aria-selected="true"] { color:var(--ink); border-bottom-color:var(--accent);
+                                       font-weight:600; }
+  #panel > section.off { display:none; }
+  h1 { font-size:1.35rem; margin:0 0 .25rem; }
+  /* The banner is the title. */
+  .top { display:flex; align-items:center; justify-content:space-between;
+         gap:1rem; margin-bottom:.5rem; }
+  .logo { display:block; height:3.4rem; width:auto; max-width:100%; }
+  .sub { color:var(--dim); margin:0 0 1.5rem; }
+  .bar { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap;
+         margin-bottom:1.5rem; }
+  button { font:inherit; padding:.5rem .9rem; border:1px solid var(--line);
+           background:var(--card); color:var(--ink); border-radius:.45rem;
+           cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  .status { color:var(--dim); font-size:.9rem; }
+  .status.ok { color:var(--ok); } .status.bad { color:var(--bad); }
+  section { background:var(--card); border:1px solid var(--line);
+            border-radius:.6rem; padding:1rem 1.1rem; margin-bottom:1rem; }
+  section h2 { font-size:1rem; margin:0 0 .2rem; }
+  section .why { color:var(--dim); font-size:.87rem; margin:0 0 .9rem; }
+  .row { display:grid; grid-template-columns:1fr auto; gap:.75rem;
+         align-items:center; padding:.45rem 0; border-top:1px solid var(--line); }
+  .row:first-of-type { border-top:0; }
+  .row .hint { color:var(--dim); font-size:.83rem; }
+  .chords { width:100%; border-collapse:collapse; margin:.6rem 0 0; font-size:.9rem; }
+  .chords th, .chords td { text-align:left; padding:.35rem .5rem;
+    border-top:1px solid var(--line); }
+  .chords th { color:var(--dim); font-weight:normal; font-size:.83rem; }
+  .chords kbd { font:inherit; padding:.05rem .35rem; border:1px solid var(--line);
+    border-radius:.3rem; background:var(--bg); white-space:nowrap; }
+  .ctl { display:flex; align-items:center; gap:.6rem; }
+  input[type=number], select { font:inherit; padding:.35rem .5rem;
+    border:1px solid var(--line); border-radius:.35rem;
+    background:var(--bg); color:var(--ink); }
+  input[type=number] { width:5.5rem; }
+  .fwver { gap:.2rem; font-variant-numeric:tabular-nums; }
+  .fwver input[type=number] { width:4rem; text-align:center; }
+  select { width:9rem; }
+  input[type=range] { width:11rem; accent-color:var(--accent); }
+  input[type=checkbox] { width:1.15rem; height:1.15rem; accent-color:var(--accent); }
+  input[type=color] { width:3rem; height:2rem; padding:0; border:1px solid var(--line);
+    border-radius:.35rem; background:var(--bg); cursor:pointer; }
+
+  /* Status panel: facts about the puck, not settings. */
+  .facts { display:grid; grid-template-columns:auto 1fr; gap:.35rem 1rem;
+           font-size:.92rem; }
+  .facts dt { color:var(--dim); }
+  .facts dd { margin:0; }
+  .dot { display:inline-block; width:.55rem; height:.55rem; border-radius:50%;
+         background:var(--dim); margin-right:.4rem; }
+  .dot.on { background:var(--ok); } .dot.off { background:var(--bad); }
+  .actions { display:flex; gap:.6rem; flex-wrap:wrap; margin-top:1rem;
+             padding-top:.9rem; border-top:1px solid var(--line); }
+
+  .log { margin:1rem 0 0; padding:.7rem .8rem; max-height:28rem; overflow:auto;
+         background:var(--bg); border:1px solid var(--line); border-radius:.35rem;
+         font:.8rem/1.4 ui-monospace, Consolas, monospace; white-space:pre; }
+
+  .empty { color:var(--dim); text-align:center; padding:3rem 1rem; }
+  .hide { display:none; }
+  footer { color:var(--dim); font-size:.85rem; margin-top:1.5rem; }
+
+  /* Chime editor: the widest card, so it spans the columns. One graph for the
+     whole tune, pitch up and time across, each note a bar in its haptic's
+     color. The table below holds the exact numbers. */
+  #panel > section#chimes { column-span: all; }
+  .haptics { display:flex; gap:.4rem; flex-wrap:wrap; align-items:center; margin:.6rem 0 .4rem; }
+  .haptics button { display:inline-flex; align-items:center; gap:.4rem; padding:.3rem .6rem;
+                    font-size:.85rem; }
+  .haptics button[aria-pressed="true"] { border-color:var(--ink); }
+  .haptics .sw { width:.75rem; height:.75rem; border-radius:.2rem; }
+  .haptics .live { margin-left:auto; display:inline-flex; gap:.35rem; align-items:center;
+                   color:var(--dim); font-size:.85rem; cursor:pointer; }
+  .graph svg { display:block; width:100%; user-select:none; outline:none;
+               border:1px solid var(--line); border-radius:.4rem; background:var(--bg); }
+  .graph svg:focus-visible { border-color:var(--accent); }
+  .graph svg { cursor:grab; }
+  .graph svg.panning { cursor:grabbing; }
+  .graph .kb { fill:var(--line); opacity:.3; }
+  .graph .cline { stroke:var(--line); }
+  .graph .tick { stroke:var(--line); stroke-dasharray:2 3; }
+  .graph .lbl { fill:var(--dim); font-size:10px; }
+  .graph .ng polygon { cursor:move; stroke:transparent; stroke-width:1.5; }
+  .graph .ng.vib polygon { stroke:var(--ink); stroke-dasharray:3 2; }
+  .graph .ng.sel polygon { stroke:var(--ink); stroke-dasharray:none; }
+  .graph .ng.clash polygon { stroke:var(--bad); stroke-dasharray:none; stroke-width:2; }
+  .graph .ng text { fill:#fff; font-size:9px; pointer-events:none; }
+  .graph .dot { fill:#fff; stroke:#111; stroke-width:1.5; cursor:grab; }
+  .graph .ng:hover .dot, .graph .ng.sel .dot { stroke:var(--accent); stroke-width:2; }
+  .graph-hint { color:var(--dim); font-size:.8rem; margin:.3rem 0 .6rem; }
+  .ctxmenu { position:fixed; z-index:10; background:var(--card); border:1px solid var(--line);
+             border-radius:.5rem; padding:.6rem .7rem; box-shadow:0 6px 20px rgba(0,0,0,.35);
+             display:grid; grid-template-columns:auto auto; gap:.35rem .6rem; align-items:center;
+             font-size:.85rem; }
+  .ctxmenu label { color:var(--dim); }
+  .ctxmenu input, .ctxmenu select { width:7.5rem; }
+  .ctxmenu .row2 { grid-column:1 / -1; display:flex; gap:.4rem; margin-top:.2rem; }
+  details.notes-box > summary { cursor:pointer; color:var(--dim); font-size:.9rem; margin:.4rem 0; }
+  .adv-toggle { display:inline-flex; gap:.4rem; align-items:center; color:var(--dim);
+                font-size:.85rem; margin:.4rem 0; cursor:pointer; }
+  .notes-wrap { overflow-x:auto; }
+  table.notes { border-collapse:collapse; margin:.2rem 0 .6rem; }
+  table.notes th { text-align:left; font-weight:500; color:var(--dim); font-size:.8rem;
+                   padding:.2rem .3rem; white-space:nowrap; }
+  table.notes td { padding:.15rem .3rem; white-space:nowrap; }
+  table.notes .adv { display:none; }
+  table.notes.show-adv .adv { display:table-cell; }
+  table.notes tr.sel td { background:var(--line); }
+  table.notes td.idx { color:var(--dim); font-size:.85rem; text-align:right; }
+  table.notes td.hz { color:var(--dim); font-size:.8rem; }
+  table.notes select { width:5.2rem; }
+  table.notes select.chan { width:9rem; }
+  table.notes input[type=number] { width:4.8rem; }
+  table.notes button { padding:.25rem .5rem; }
+  .chime-foot { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; }
+  .midi { border:1px solid var(--line); border-radius:8px; padding:.4rem .8rem; margin:.8rem 0; }
+  .midi h3 { margin:.4rem 0; font-size:1rem; }
+  .midi input[type=number] { width:6rem; }
+  .midi-report { color:var(--dim); font-size:.85rem; margin:.4rem 0; padding-left:1.2rem; }
+
+  /* The colour preview: one drawing, repainted from the four pickers. */
+  .padwrap { display:flex; justify-content:center; padding:.4rem 0 .8rem; }
+  .padview { width:100%; max-width:15rem; height:auto; }
+  .padview.pairview { max-width:11rem; }
+  /* One controller type's colors at a time, picked from #color-type. */
+  .ctype { display:none; }
+  .ctype.on { display:block; }
+  .pairpick { display:grid; grid-template-columns:1fr 1fr; gap:0 1.2rem; }
+  .pairpick h4 { font-size:.85rem; color:var(--dim); margin:.2rem 0 0; }
+  #chime-pick { width:auto; min-width:11rem; max-width:100%; }
+</style>
+
+<main>
+  <header class="top">
+    <div>
+      <h1><img class="logo" alt="Pair-Raught" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAyIAAACQCAYAAAD0p9+9AAAACXBIWXMAAAsTAAALEwEAmpwYAAAKT2lDQ1BQaG90b3Nob3AgSUNDIHByb2ZpbGUAAHjanVNnVFPpFj333vRCS4iAlEtvUhUIIFJCi4AUkSYqIQkQSoghodkVUcERRUUEG8igiAOOjoCMFVEsDIoK2AfkIaKOg6OIisr74Xuja9a89+bN/rXXPues852zzwfACAyWSDNRNYAMqUIeEeCDx8TG4eQuQIEKJHAAEAizZCFz/SMBAPh+PDwrIsAHvgABeNMLCADATZvAMByH/w/qQplcAYCEAcB0kThLCIAUAEB6jkKmAEBGAYCdmCZTAKAEAGDLY2LjAFAtAGAnf+bTAICd+Jl7AQBblCEVAaCRACATZYhEAGg7AKzPVopFAFgwABRmS8Q5ANgtADBJV2ZIALC3AMDOEAuyAAgMADBRiIUpAAR7AGDIIyN4AISZABRG8lc88SuuEOcqAAB4mbI8uSQ5RYFbCC1xB1dXLh4ozkkXKxQ2YQJhmkAuwnmZGTKBNA/g88wAAKCRFRHgg/P9eM4Ors7ONo62Dl8t6r8G/yJiYuP+5c+rcEAAAOF0ftH+LC+zGoA7BoBt/qIl7gRoXgugdfeLZrIPQLUAoOnaV/Nw+H48PEWhkLnZ2eXk5NhKxEJbYcpXff5nwl/AV/1s+X48/Pf14L7iJIEyXYFHBPjgwsz0TKUcz5IJhGLc5o9H/LcL//wd0yLESWK5WCoU41EScY5EmozzMqUiiUKSKcUl0v9k4t8s+wM+3zUAsGo+AXuRLahdYwP2SycQWHTA4vcAAPK7b8HUKAgDgGiD4c93/+8//UegJQCAZkmScQAAXkQkLlTKsz/HCAAARKCBKrBBG/TBGCzABhzBBdzBC/xgNoRCJMTCQhBCCmSAHHJgKayCQiiGzbAdKmAv1EAdNMBRaIaTcA4uwlW4Dj1wD/phCJ7BKLyBCQRByAgTYSHaiAFiilgjjggXmYX4IcFIBBKLJCDJiBRRIkuRNUgxUopUIFVIHfI9cgI5h1xGupE7yAAygvyGvEcxlIGyUT3UDLVDuag3GoRGogvQZHQxmo8WoJvQcrQaPYw2oefQq2gP2o8+Q8cwwOgYBzPEbDAuxsNCsTgsCZNjy7EirAyrxhqwVqwDu4n1Y8+xdwQSgUXACTYEd0IgYR5BSFhMWE7YSKggHCQ0EdoJNwkDhFHCJyKTqEu0JroR+cQYYjIxh1hILCPWEo8TLxB7iEPENyQSiUMyJ7mQAkmxpFTSEtJG0m5SI+ksqZs0SBojk8naZGuyBzmULCAryIXkneTD5DPkG+Qh8lsKnWJAcaT4U+IoUspqShnlEOU05QZlmDJBVaOaUt2ooVQRNY9aQq2htlKvUYeoEzR1mjnNgxZJS6WtopXTGmgXaPdpr+h0uhHdlR5Ol9BX0svpR+iX6AP0dwwNhhWDx4hnKBmbGAcYZxl3GK+YTKYZ04sZx1QwNzHrmOeZD5lvVVgqtip8FZHKCpVKlSaVGyovVKmqpqreqgtV81XLVI+pXlN9rkZVM1PjqQnUlqtVqp1Q61MbU2epO6iHqmeob1Q/pH5Z/YkGWcNMw09DpFGgsV/jvMYgC2MZs3gsIWsNq4Z1gTXEJrHN2Xx2KruY/R27iz2qqaE5QzNKM1ezUvOUZj8H45hx+Jx0TgnnKKeX836K3hTvKeIpG6Y0TLkxZVxrqpaXllirSKtRq0frvTau7aedpr1Fu1n7gQ5Bx0onXCdHZ4/OBZ3nU9lT3acKpxZNPTr1ri6qa6UbobtEd79up+6Ynr5egJ5Mb6feeb3n+hx9L/1U/W36p/VHDFgGswwkBtsMzhg8xTVxbzwdL8fb8VFDXcNAQ6VhlWGX4YSRudE8o9VGjUYPjGnGXOMk423GbcajJgYmISZLTepN7ppSTbmmKaY7TDtMx83MzaLN1pk1mz0x1zLnm+eb15vft2BaeFostqi2uGVJsuRaplnutrxuhVo5WaVYVVpds0atna0l1rutu6cRp7lOk06rntZnw7Dxtsm2qbcZsOXYBtuutm22fWFnYhdnt8Wuw+6TvZN9un2N/T0HDYfZDqsdWh1+c7RyFDpWOt6azpzuP33F9JbpL2dYzxDP2DPjthPLKcRpnVOb00dnF2e5c4PziIuJS4LLLpc+Lpsbxt3IveRKdPVxXeF60vWdm7Obwu2o26/uNu5p7ofcn8w0nymeWTNz0MPIQ+BR5dE/C5+VMGvfrH5PQ0+BZ7XnIy9jL5FXrdewt6V3qvdh7xc+9j5yn+M+4zw33jLeWV/MN8C3yLfLT8Nvnl+F30N/I/9k/3r/0QCngCUBZwOJgUGBWwL7+Hp8Ib+OPzrbZfay2e1BjKC5QRVBj4KtguXBrSFoyOyQrSH355jOkc5pDoVQfujW0Adh5mGLw34MJ4WHhVeGP45wiFga0TGXNXfR3ENz30T6RJZE3ptnMU85ry1KNSo+qi5qPNo3ujS6P8YuZlnM1VidWElsSxw5LiquNm5svt/87fOH4p3iC+N7F5gvyF1weaHOwvSFpxapLhIsOpZATIhOOJTwQRAqqBaMJfITdyWOCnnCHcJnIi/RNtGI2ENcKh5O8kgqTXqS7JG8NXkkxTOlLOW5hCepkLxMDUzdmzqeFpp2IG0yPTq9MYOSkZBxQqohTZO2Z+pn5mZ2y6xlhbL+xW6Lty8elQfJa7OQrAVZLQq2QqboVFoo1yoHsmdlV2a/zYnKOZarnivN7cyzytuQN5zvn//tEsIS4ZK2pYZLVy0dWOa9rGo5sjxxedsK4xUFK4ZWBqw8uIq2Km3VT6vtV5eufr0mek1rgV7ByoLBtQFr6wtVCuWFfevc1+1dT1gvWd+1YfqGnRs+FYmKrhTbF5cVf9go3HjlG4dvyr+Z3JS0qavEuWTPZtJm6ebeLZ5bDpaql+aXDm4N2dq0Dd9WtO319kXbL5fNKNu7g7ZDuaO/PLi8ZafJzs07P1SkVPRU+lQ27tLdtWHX+G7R7ht7vPY07NXbW7z3/T7JvttVAVVN1WbVZftJ+7P3P66Jqun4lvttXa1ObXHtxwPSA/0HIw6217nU1R3SPVRSj9Yr60cOxx++/p3vdy0NNg1VjZzG4iNwRHnk6fcJ3/ceDTradox7rOEH0x92HWcdL2pCmvKaRptTmvtbYlu6T8w+0dbq3nr8R9sfD5w0PFl5SvNUyWna6YLTk2fyz4ydlZ19fi753GDborZ752PO32oPb++6EHTh0kX/i+c7vDvOXPK4dPKy2+UTV7hXmq86X23qdOo8/pPTT8e7nLuarrlca7nuer21e2b36RueN87d9L158Rb/1tWeOT3dvfN6b/fF9/XfFt1+cif9zsu72Xcn7q28T7xf9EDtQdlD3YfVP1v+3Njv3H9qwHeg89HcR/cGhYPP/pH1jw9DBY+Zj8uGDYbrnjg+OTniP3L96fynQ89kzyaeF/6i/suuFxYvfvjV69fO0ZjRoZfyl5O/bXyl/erA6xmv28bCxh6+yXgzMV70VvvtwXfcdx3vo98PT+R8IH8o/2j5sfVT0Kf7kxmTk/8EA5jz/GMzLdsAAAAgY0hSTQAAeiUAAICDAAD5/wAAgOkAAHUwAADqYAAAOpgAABdvkl/FRgAAN1FJREFUeNrsnX1wHOd937+/3bvDGymSkixAsi3aoI1zaMVQREYvcerJ1ISqpFHayQScNk2a9CVEM9NJ2iYZIk06aSdxSkzatJlmYhMz8agvaRpi0s5EcUwTaKZNKyt2CLlQHMkHW5BpSQ4gWYREgQDvZZ+nf+yzh8Xx7va5u727vbvvZwYkcMDt7T4vd7/v/t5Eaw1CCCGEEEII6SQOh4AQQgghhBBCIUIIIYQQQgihECGEEEIIIYSQuElxCG5n5uRo8O2QGaMMgAKAXQAHkmqWX9gtPyf4nhBCCCGEEFIfYbL6AfFx791D3jffKTnIe9LqIV8E8K8B/JERMTuBiKFgIYQQQgghFCIDKERCHo/MnUNe/kbBQUlXFx7BozGO0iaAn1h+YfcPufwIIYQQQsigMjChWUZ8uHcNef9BxP3JQH9dz7sHRMdISuFQSmM0pVDPJ6KrCBWtARH//4ISXC+4KHhSKWImADwdeiohhBBCCCEUIn0oPhwAM47gstLAmyHhAQDDrsaxjIchVzekDD5/TZW//+hxBwJfhMD8P+xq3DdSuk28fH0nzVVHCCGEEEIoRPpYgNw7mlLf3C35hcGUcUu4AkyMlJBx7IOtngmJjqjff/R47UJkdIEQQgghhBDSZ0IkCL0C8CMAngKAQIQ4ArxryMNoSjV0zCgBUu859QQJIYQQQgghFCL9I0J+EMDvhx+/I61w55DXlCeiGRFCQUIIIYQQQkifC5FQ5asnAHw2+MEVYHy4hCG3uTpXzQiQSrERPsYz19SB37sCeKyYTAghhBBCBpyeLN9rRMijAJ4NP37vSAnDbvPX06gIqeftqDxW8Ldv3HKx44eMPb78wu4ylyAhhBBCCBlEeipuaObkaCBCPh8WIe8dLeH9h4pdESGV3o+okKyxVPkc/wGXHyGEEEIIoRDpARECYByAAvAYANxnBEjKac2r04oICQsOGw9Jaf9Uv5/LjxBCCCGEDCqJzxEJ5YKMwe9KDgFwfKxY7tuhy/8AWvzfB80F21kyt5rw+Ohx5zaBEibUx2SMy48QQgghhAwqifWIhMKwAGAUwA4ADDka7zvkixANvz+I0oCnBUUtKCr/S0GgtEBpoJ6/pJW8kGrPrSdCqlzjOJcgIYQQQgihEEkmZRGSEo17R0tGeAAlJSgpQdFzUFCCknLgKSNIPIGnAzEiiCMlv9VSvM9cU2UvjuFxLkFCCCGEEDKIJD00S4wIkbSjce+Ih6ISQAm0Fnjie0O0FmgjNXxDX/zYLA0oCFKi4WmBI7ocqhVHyFYQhlVNrNTytDgAvP0fZ2dOjv7n5Rd2uRIJIYQQQgiFSIJ4NdAWEyMePCUoKAd+yWE/7EopP3vdEQEcDdFGZIhAaw3XAZQSiPgCwAHgiIbSfsf1RkSH7eP1wr3GUgo3iuXnPPnesRJXISGEEEIIoRBJAiY35CcA3AcA9416yBcd7CqBAEiJQGugaPI/BEaMKCNIQo9r7f9OtP/lie8lEdM/JRASGsDnawiIWiIkHO4lsMs3OZrxwkIEn/6zAlchIYQQQggZOBLZ0HDm5Gg5gulwSqFUclAE4DoaaQeAFnha7wsB8b0bgbfDDX4WwIEfjhXkZvjf74douc7+9+GRePaawmMhAVLPefJ5y4T3jx53oDRw7Wa6/Nj7DxW/sPjF4qNcioQQQgghZJBIZLL68gu7Zcv+nYKLXe17NhwIPAUUFeAFVbHgV8zylJ/Aroyg0EZa6LCKkEBuCLSpuqW1lL8Q+v/R+93y989eU/j8NbX/t9h/biNVt7QRRKMpHRY2j3AZEkIIIYSQQSOxOSLLL+zKzMlRDcdXF6lUEGZlRITWEOyHYSmIH3ulBOIAjqiy9jjgBRFAsF/TtzJXxNNAQfkPpARIOxqP3O+Ww788BWgI/vQVI3n0vqsl8MjUFSIA7hku4bXdFJQWrkBCCCGEEDKQJLp87/sPFX8GAMTZ93YoIx40As+EANDQ4ielKy0oaZSN/P1yubL/r1EnYr50SICUtMApN0LUKCqg4AG7JcH/vaZQ0IEIQTnkK2icqAAUPSOYjBcn+Ao8LMHX0YxC2tF4dTeFcw+nNZciIYQQQggZJBKZIxLmiQ+P5j2NTEg/lHWFwHeCwDGd1EPiIONoDLkaaUeXvSHhXJHAI/Kn39gvpvtwIBZwexNEHUqAv/qqB631gcfE5KQEgqTyfB+73y3/EDx+veCgpAVDjsbS/7tF9wghhBBCCBkYEt/Q8PJf7A5pvV/ZSgUixCgFLfsiBOUu6we/dCgESgcq44Cq8fniNzx88ZWSLyrM4AiAq694WH3VgyvA6qseBL7ocB0g5fj/B+FdlYfW8PNNKl9Lw39uWjSKSvAPv5NeEUIIIYQQQiGSKFZe3Ak5Qkz/EIgfrhUKw3JMrxAFoKSBkgJKWsp/oyuVAIBHj7sHXktgKm2J//Vnr5TwyP0OHr3fwdVXShATFCZyMCyr2hcAPHK/YxLb918zOI8RV5vqXhpv5FM493BacUkSQgghhBAKkQQhburHfCNemwR1XTbqgxwPrYEhAVI6uDAph08F+SQ69Jzgm0qPxRe+4eELJmQrSFT/wje8AypDKtVLyCMSCI3HzHPDjweCRANIhULGAOC13ZScezg9zGVJCCGEEEL6ncTniISZOTmqD1r/KJv9QSiVa+KpHAFcaLjiey9S4ndZd+BX0AofIRAf1UZCqv2gUbuxiDnII/e7dY8V7mvylskV8TRQUoL7x4ru4heL9I4QQgghhJC+xemlkxUxp6vF75QOv4SvYD9/RClAK6DkAXktyCtBUQmKWkyolgnTCiWlKwi+8/4UHr4/hcoAqwOJ63pfUUg1AWI8HQ8bERL2xIR/ruRoxoNjcl0A4Os7ae/cw+kHuTwJIYQQQgiFSAKYeM+Jp3whYEx62VcHQbWqEkx+iPZL6ZaUIK+AvCe45TnIe4KCEhSV/ztPS7ncrtLA6fdWejKquz5uExTih3g9akSIwn6DRF0uN7wf16VDxxEAdw+VDhz75Z30l7g8CSGEEEJIv9JToVnAfniWwIE2hXJT8JPUdRX5oAO1FQqFSjkaKdFImWpXTpB8joMlfq++4h2QHVJDlwTiI8hHgRY/h0UEwfhK6PmB+gteJ3h9DeAbN9MIT8nyC7ss60sIIYQQQihEkiJEAjIACvVyNiov2Pzvil+xKuX437vlPiC6XL63LE4CsQLUzQ3Z93KYCl1ahySM3m+AGBI8QQCYhMK9Xt5Jlw/rCPC5v2hMjJz50BgAYOUrN7nCCSGEEEIIhUjcYsTVgBduKoLaIqFSQDiy7w0JRIgj2k96l6BBoS73EvEf0zV1SJCngor/dZX0eqdS4FTJOdncS2HP23/0aEbptwrOKIBbyy/sVhMeaQCf9RQ+XvQ0Ui5+4X9/de9Xe3F+CSGEEEIIhUiihYho3/zXUl90hEWAhtEtYTEQCBAAYrq0aw14SpWrbimTc+KKYCzjh16lxC8b7AqQdvyqXGIUSWUOSPi0ysKmhggJUBp4ZTcNdfsU3dAa3/M/v7L3/NQ9mVT2bry5ddMZu1lQKHqApzUODTm4a9T92B+v7/4fihFCCCGEEEIhEgPf/+0jOu/5WSI63KiwmkVfFh3mGx1SIWFxIH61rZsFhVsl7VfeUhp7JeBWUaPo+ccYzQiODDtGQGhzKD/BQ8H/XhxBygEyjsadIxpHhtRtnddvE0cAPAW8U9B455bpIA//dEsaeCvvl/gtixSly00atdLmtf2/L3gamZTgPUdSSLnirnzlJksBE0IIIYSQRJHqxZO+b6T0kZd30s8r7UAjFC51UGP4xr7jCwwtjm+oixz4vSdAqahxM6/gKe2X/fU0SkpDxK94tR+aJUi5zn7zQhE4ECjtiwJlPCna2xd327cEgFsOx3Id34NSKPmCYa+oyx4PEcB1zGvK7dpK35an4p+j6wiGXcFoWjCcFlzfU9jNK7y5qzB+2B0GsMulTgghhBBCkoT0atjOzMnRoDAVFASi9ytPHTTexXguTC8PLYAoaC0olIB83kOhpFEoaRQVAAfIuALXFbgCDKUEQykHgELKFbjKFzeoECkuAC0anvLFiGN6v+dLvldlr7KsF4C9osJeUcNTGq4jSLuCkZTg8FAKar/YLw5nNDQ0FPymhxCNw2kNV/ySxBqCtKNNOWKgUNJ45a0SRjKCu8bciT/56u4WlzohhBBCCEkSqZ4+e5O7EQrOMq1FjPAwykSLUy6jC62RL2js5hU8DeQ9hZLneypGhgSuA6Rd37Mw5oof8iQaGRGMOBop188xKWmNkukP4ojfYLEIDQ8OXEdjSARDrvZ/VxLsaL/EsAC4FXhutIMjt4BHvBQeEhcnM2mMlZWUlNukaAF+fXgHL6cLYf8PFICdgkIJ/vXdMo0ebxRVuSLYA9MP3eAyJ4QQQgghAy1EVHai7u+d3KbVcX7nN//VWPk54USLshoRAAfFh1J++FWhBChTVrdQ8kv4jmYEKVdweMj3SgyJn9+RdjRENBxxAPGT09Oi4Yg64HYp7bj4p+oQ3kwpvIgirmkPjiP4sCf4a8VRbCkPr4mGC+D9WnBUBBn4XpR0SiAp+GpD7yeSyH4ZLi0a+Nm9w8Ae8IlDb8mrrle+rkMpFyV42CmloDQwkgJulRREgEOjQ+uf/P1n9n6L65wQQgghhPSzEIkSGnHxng98+yQORGFpaHGMMBForfzQJtEoFTXeKWh4np+L4edhAKMZByXlJ6GPZgQjaYED+GLD0cgIMJw2la2g4EqQo6HxyK1R/EhxGC40XNPmXQFQJVe+G2nfkVFUcEQA7eCQAO8GMASNtMlVEe3nmAQuD78He0hO1YiY+8WdoxoA/tGRNx0RgQeN3aKLW57vASl4HnYKwG5Bf+VvfvwHHnlm/b9wlRNCCCGEkP4WIh076aHhO3Gg7pUYD4LAM1WxlAJu7CkU1X6uxXBaMJIRpI0bRUPgAkiJ9sOpHGDE9cv4plxfyAAaY7cEv1S6A4dM6JP4hYN12C1iyv/qQCAF0kUEekiLHiqfawitTRBW44k6n3z7LjV35Lrj54X4OTJbOwrbeYW39tSNkjv2s//mU7/zzq99kkKEEEIIIYRQiMTCi88/Vw7NCiph+QpAwfPgh2CZylUO/ITzsSEHbiBdjCNCHF3uoD4iwJgLpBw/mf2H8iP4WCGj0xCEKu9Wo1rnEu2U26rX1hhS75cRCICLN+7SX07n5Z/rPWzd1Hgnr3CrCPXwd8/8s8ufu3wZLRy/U4gIdyEhhBBCSAepVaxKZSeWASw4uc2VjtiBcVbNajU0yzZH5Aceec+ze+9cfzQInBIoKE+wU1AolFS5yWAmLTiUccqd0tPGhPfL6CqMuMCQq5CGgwd1Ch8qpDGtUjiqBE7Z62GJ6+L1f/lrsnf6UTn+vd+lGhAtdddJ9N+LfAYF+URhF3tFjQcePP1v/+tnnvk5f40lvyIahQghhBBCSHeFiMpOTAK4BGDbyW3OdMwO7EUhMnNy1PTvE5Q8hZ2CRtHzmxA6AmRSgrGMg6DlR0oELjTSjl8Va9QF0q6He5Xg7+4exrsBpOGUK245Ju/D5lyuXX7WmZycBABsbGzc9vvjTzzWkWaCCtB/9Kv/bvRv/NAPF+op3STx4DpOAThjfjwHYBLAKoCltaws2B5nOqfPADgVemi24ud6LADYNt9vrGVlqR/eYKZz+rz5dtKMLQDMm7Hd6PK5BfN1yszVBoDFRubc8tqDdVBzTU3ndLU1WIslcywkYRx7FW9qvOr8uOtbC1X+tun5cde3NvpknG7bw71+baFrPAfgWOih8xU/B5xo5Zq9qfFjZgyDNbRixnExQWNR+TlWayzqrXtU20cdmsMz5msVwGKSxpbUFyIqOxHMXfCec9rJba5SiNRg9ruPv++t62+8rDWwm9fIGw8IAGRcByMZvw9I0NsjBb8fSNrRGHH93I8UNP79zSNIQ+BoNCUUwgIkoJoQCZNZfxH3/tTft329Rr0nAPD3nNzmf0qo6JgNGREXLJ6yCuBsNWNvOqeDN74LbTzleQCIyzhuo1F/LGSknAkZbXWvrZPXFRIGUYZkzTmvc+xgLQSiJmpNzZhzmA296ba6TlbXsrICUs9I6er8uOtbKwkeo6b2cKcNzhiuM5jXsLCyZcVd35pp8bVfqrXm3PWt7S6MRzAWtoKjUZZCIn8j5jm0+RxfAXC2G2PbhTXdrjnsBotObnOuky/YU0JERHDm20auK41jb+0qOEqjoAXplOCOIb/DeEo0XAgyst/FPOUqDJlyvL948zDuVSktuvn8iWoixEaIAG33kJSc3OZQAkXIZA0jJPKNbC0rM8bgnDXHmO3CJSyZc0nUHR7jWVg2Py4YA8bWE7S4lpW5Np7bMQDXm3hqec4tr30DwKKlodtOVgEs9ItHLYYP6ETOj7u+tZTQcWpqD7vrW3MJXwdxGmpnm52/OkKko+No5nu2CSHWKttmfTUlSoxoutSMUZv0NdrCXJ4CcLXPLmsbvjekox7XnhAiQR7Bx79t5NV8Ub/7nVsKSglSpgzvcNr3gKThCw/HAYYEGEoBKddDWhR+ZucOnFApLS0mcNcSIbZCBADee/YJ5dx4u9avm/GEhJ+bcXKbqldW/YPrWEb9O4ALwAFvSkNvgsYQAiJCaYzQifLYbBtjM+lekjMALlqMWVvFSI1zO2eMknrnNtOsh8GEWl1qcr0EonPVCKLVimNPhsTwqToG71zlc8mBD+9Y5sdd31qtYfRGzk/lcxMq5Kz2cBINPWO4noOdd+fAx6h53waAjbiEY4QQAYA723nn3oTZnWti3VuPR8jDcgz1vYlLZt2sxHRdUTcU7+xHr4g3Nb7cxPpOsgBZgO8N6fhcJV6IGC/I4ZKn33ztLS+dL2kMpxwcGhYcGXbLDQ1FgGEHGHE10g6Qdjykxc8Z+ZHCCB7LD2unSRFSGr8Xr/3H/+4EP9cSIgDwwQ9+EJ/73OfwK7/yK/j0pz+NjY0NTE5Odip/RAMYcnKbXg8JkTjvKgSbaaVVQ9AYtPXCQ+aTLEiMR2IZ0XdXO34dFZ6c2M/JiMpG797NN5GXVM9QnE+6YO2ykdrw/DQSimRhyCc+tMmEbFnt4aRci5nb87D36pTFZTuvwUKInG2Ht8yEJl5AY96gWMbDiP56n2GrZu2sxHCNFzs9tgm4URB8hs1XuzFiOW6Bh8yWVbM+ALSeD5SUXOLECpHAC/JXPjj8e7eK+uz1mwo7eQUHgjvHHIzfkSq7DYYcX4gcTisMu35J3rTWGBHgIS+DH7w1iowWuLgtH6Sm9yGfPYnN3/htp/LxeiKk6u2MCC9JM2Lk9V/+dSm96x7RQ8P+A6kU7vmFf6LS3/i6BjDq5DYLPSREoj4gbFiB76loSxz4dE5fqPFmvmEMzkS+ySZcjFyv8+HckqfGeC5eamDtzDWTeG7G9xJq3xVbWMvKPKVHw0bhbfPTZDhJ5Py461vzCR+rnhAjZk4vorE7xPPw78xvJ2DNzcWZXG1EwMUGBVlbxsOsoQuoHg7WUu5NN8Y2IfvyKvwbnw3nwFh6kSrXRVvy3JIiRBLZRyQQIR/9wPCXd/Lqwzf2NG7mFVKO4M5RF3cfcsvqQQB4GjiU0kgBcMQXIu9WLh4vDCHrZTCE/d4hlS9V7fWvXX7WifuaanlFrl1+1okSI2/+zL+QnZnvqxuu9c3F33WOP/FYsZdESAysGiO6rYmoa1mZn87ppSofLJMALk3n9NJaVs4mbXDWsrI9ndNnjSFTT0FfmM7p7Q7nwGyj+8l9Vvko9cYXwMx0Tl+tYXCcN+NKz0iT89OKkWQMhBljNFSdH29qfDvJnhF3fWvbmxq32sPmWjpu8FncEU+UaOrAeDRsaLZzPMw+mPOmxoPPsPA64ntTc+t9w13fOtvGfTJQlccS29DwvXem7t+5pT68k9fYzWtkXMHRURd3jbkYS3tIOw4Knt/p3HH8Er2OKxBRENH42zfHcL92Kjqht04QatXM8xpl97GPyRu/tHBAgMzN1b5RfCW3mRmg94OO3sU3oV6np3O6WlzorDFGzyatpOtaVjamc3rGwpC5OJ3TGwNU/Wm1FRFSwVnUviN4YTqnWVWriflp9U6t7fx4U+OJrqrlrm9teFPjVnvYmxrf6OS1eFPjF2GfeL0E/+54X1ZRsvDAVRuP+U6VYnbXt1a8qfHToXNcSfK6T/B+XMR+3o7NumjEW7hh1sRAFT1xknZCxhvi3H0otbpX1NgrKGRSgsPDDu4+5MIVIK98gXE04+FQxsPhdAkjroIjCo7RG+9XrkppUS5EScI7jL/xC5+4zdtx7fKzTliEzM3N1RUhAPD4449rlZ3o9w6B2/CTmbtyJ8cYr9XevE8BWDZhQYnCiKOz2O+XUotLJjdmIIRszONb74PpPEjX5scYej09P+YarPawCQvqhOG9bClCghCWs30uQhpJXg7GY6PD62jbCPwV0BvSiXVxBn4OrM26WHTXt04MmghJpBABgON3pR6+VfDu3skrpFwHYxnBxB0ppAEcTmuMuUBJCUrKRUqAYRdwXQ8p8aAB/PzOHToJ1njYC1LPi7L7V/6qXLv8rBP+akSAhHni+EdUH6/XQIR0+y7OWexX4wozmWAxEvRoqMcxI0Ym0d+0w0NR73hnTHI7sZyfNtyprTs/xmBIuhix3sPmLmy7RYjtHd7TA2Bc2eTxJGY83PWtGXpD2i5Czpl1ERWCvA2/l83coI5VooSI8YbIsRHn2XfyGgLBWEZw35GU35zQ8b/GUhpjaQWBQsoBRPSBr+NeqiUPSFTOhk2YVeXfNBOa1YgACaOyE3f16XqdSUJZVJMbUCs+dBLN1VvvlBiJimtN7Pl3yCht+r5DxO8pRDg/cYmRru5hb2r8guV4rRqje6OfF6s3NX7JUoQEzRNZ2nswRIhNPkggTAdaFCYxR+SeG7c0ip7GHUMO3n3YwbEhBWigBIHWAkc0Mo6CABBHA6LLWeefevuujngEAmHRbGPDdokQAHji+Ee+daX5XiRJZT5JvRnWsrI6ndPzqJ6UeGo6py90q2KSCa86D2C7svrUWlaW6px3+PwvdrrHSAfpRnjIoIS8cX7iMWTKe7jyTqm7vrXkTY1H7mFvavxi3HdZQ+V5bQysmX7uqh0yOGctx+Nsv4uyFsaxspHnbAN7ciH0nrHd7QTvUMU02z0y8GsiaUJEvi/rbj6/5Ts07h0Djg75ndLTKQ2lNTzlQGsAji9IALRFhBx/4jFlUz0rSnTUqpbVDgESRmUnxMlt6j5ZpxsJrTy0iNodg8+balodE08m/Oc8TCIigLkaImrBhF/Vi+8+Z5LX+zGOuB3G0bEWf084P4FBFrmH3fWtBRN+VXcPm+T1OPfwBcv5GwQRcqyB8aAIOTh25xtYT1Gcrzh2IALmg73S4TVxqYE9wjWBBOaI5EtASQEZV5BJaaRcQImGp4GMqzCS8pB2lDnxfTu7HZ6QyhCtRqtldUuEAH2XK5JIY9iEaC21+KEdiwAx1byCuO35tazMmPOrde5z8EMF6hodA5S83iocJ85PSwLE5F2U97CJ46+5h423I3IPx5W8bu7+23wIzg+IgXXOUsDOMxzL96Z5U+OXvKlxbT4b2/35eMGsf21e91wHLvO85R6ZowhJsBB5Oy8oehqe8r9cB0g7Go4AGgLHARxHQ8S3s0U0Pvn2XdrPDok/HCksRipL91YTJuHHuiVC+owoY7/bRCUpty1ptIoAabSiWK2k+zCXTOM+0pqhu80h4vxYCJDgTmmse9jcqY3DyIp8PxyU3gewqxg2SONR83PQmxp/Cb6nYLbB5y7B92zMAzjhrm9JrS/4hRyCv61kFn55ax3yxsS9l49Z7pGFQayMVY+khWbptOOHYO0WgZtFB6/vKLzrsCBjGhWK8YKYnof4uVt3Q2slWjQcKRfqrReSVLObug1hcVFNaHQyKX1AWKl3Zz/hQiR4A4zVo2PEzYWKN/UNI0KsF6DpMXIWfnnBWgQ10M9yKdacj2MWH7BMUO0SxkBI1PyYsKqqe7iRO6Wmx0jb97Dxqljd6R2QNXWG42FNI+Jj23xerjTqRTIJ38HncRC6OIvbPS8XTMGFuBtJnmvg+kiIxHlE7hwB0q7AFcHWjsLmjsarbynkPYHSAu03KIRojcINRx3PayjH94Vo7XtNbARPY/KoN1MtHn/88X7IEUm0+9KIpO2Y3oRtjN6L8JuzzVaIodPNNFM0OSxRSfWz0znNXhi1sbpTzGHi/BgjtuYebiZcwxhskXu4xTvBNu9jKwMUbmJTNWyJ4TfWrMDPo7nTXd9aiCOUzV3f2jDHkhrG/wVvavy6KcDQKcG10O+5U30hRD6T8w6duMvFHcMOPAh28wrfugm8+rbCbhG4VXLgeYJ7vDT+sTPqaMfzPSVaAAEkWjUIGvaItM+ef+mll7gKo+8g9PI5xhKfPZ3T56Zz+nqVuy5LUfkgFmJkAdHhb8wXqT4vpywM3Q12Vu8OoepTdeenE+Uzvanxc97UeNU9HJUPYmF0We3hFvJFbJ43SCFINuPB8JtoAi/gTDvDldz1rXkAp3G75zPou3Opxb19DHbhn4uc8h4QIgBuetrJ3HckhbtGU0inU9grCd7YA167KbhecpDXDlJK8O06DVc5gHYgEDgajSZo2ykMad8wnThxgquw94VIlLE62cpzTR7IRdyeGLm4lpW4QqbmEO19usjleNu8Llv86TxHqysiJBHz402NT5o8kKp72F3f6oU9HPUetj1gce8cj9ZZMJ3EO3KTxl3fWnXXt06juvdz1psav9pCI1AbD9kKvSHVSVSOiNZB/ocUP54d/cBQ2v2apzTe3jOJ6a7grozCT+8exoPazxgRQPuZIU15LWw8I20Nb2J+SF8QlQg6iSZCzKZzeha1SwHOx1lady0r26a/SL07Q13tj5IwEXIKdl1zF9ay0jaD5KlpPWvW1xl0vinf3I+vSSLv8Jk7/1bz006D0YR91NzDccaou+tb26a/SN097E2NXzB3iOM0vAfN48fxaI2udXZ317dmzI2ByvfLUwCuelPjzTSdtBEwFKY1SKJHJBAkL/1xbldOP/Y9w6dOf+fvnhx38FtqFJ++eRTfAVc7EO0AStojFDqSW0ER0hcG6TG0oQfBdE5f6pQICYmRJUQn0p0f9BAtky9z1WLeF9sl2p6a1qeemtZBJRrbTtdxk8hu5CYXwmp+mjDIGzmPS50SISEjy2oPx1XSNwSLMXA8bNhGAjqJu+tbMzXm6BiA5RY8I1wTTZAoj4jKTsDJbfq3E75yM5AEeS36h0XjR/XmNzP6e07tmIz0joiFa5efdeM61gMPPACtNUqlEk6fPg3XdTE0NATHcbgSe5dY37BMuM8l1I43XWxnk8G1rMwbT0y967oIP952EAXIeUvhudBmz9EyutuEbwUJCzkzAsR6ftolQowRU3cPt7PJmru+NW88MZ3cw0zK5njYMJegnipn4ReNqCZGLsW8P7ZZuKBHhEggRqqhAQ/A2/s/tpXY+5HMzc1hYmICr732GrTWePnllzE5OYlSqYRMJsOV2LvEdlfYItxnyTQi7MQbdL1yoKemc/p8n3ZdDwvC2dAc287zNoC5doZjBWsBduUi42TRGFgrP74mXTUmQqU5m5qfdoVjWYSELZlGhF3fw97U+PkYBRFj3ylEbMR/YsKTTOnreVRvrNhsCCPXQz8IkXrv8T17C8CEYJ04cQL5fB5bW1t48803cejQIdx7770oFotIp9Ncjb2JTYhD5JuQhQjZQIdq0q9lZXU6pxdQv9rQhemcXmqmZHCCxUczDbfChthCp8TZj6/JHAasR4EJdWppftrpibAQIR3bw+761qo3NR65h72pcdsSs9uo72kaNENrA/U9ThRmt49XEm9cLaK2F/W82R+rlvuDQr1JeiUmaAa+F0R3UJC0xety8uRJjI2NAQCuXbuGr371q9jd3UWhUECxWOSK7C3D1aZR2naUsR6qvlTvg/5shxs7LlgYFxf6aT5NBbJGk68X4XtA7uxnD1ESMNWlmpqfoD9BG0WI1R7ucNWcOPdwr8e3xx3z37Pj4U2Nz5oO48HXSzH20qi5D5NYMcqc0yL3B4WIDS/A996kQ4KkIzkix594TLXy/GoJ6dlsthyO9cYbb2B1dRUvvvgivvWtb+HWrVsoFApcmb2BTWhMlAg5ZmHAzJvGg500yrdh1+hwtp8m1IS+2Ri7c2tZkbWszK1lhbXhO2c4WM+Pu74l7vrWnLu+1db5MT0EIvdwp2PjjZFl0+jQZg9HnfuxhC+duM9vo4fH40wVkXapxYaXNjcEkkq9tX3GJnHd7G16PfpciLxm/i8BcNF4U8JGRUtbRc6RI0cwPT2NdDqNVCqFI0eO4PXXX8eXv/xlrK2t4S//8i+Rz+cpSPpDiETFxJ5H/bt1G926027yHKKqm1zot0m1FCPnW+kPQ9ouRs63qfJNU3u4nd6YiLGKaw9HHSPpeyHuKmFLPT4eVdeBNzXejkp4qwnvnxG1tmdjOA4/K/pAiITFQTOJ5C2Jlla9ItUYGxvDAw88gKNHj2Jvbw9Hjx6F4zi4ceMG1tfX8ed//ucoFArI5/Pl/iokOZgKSi3VDjeGbNRdqG7fSYqKaZ80Y9GPYmQh4oPlKrvNd1WMRM5PG8rUHsCInZ7fw1F3w0251Y0OGvpxcybm9bfa4+PRkXGyNPS7/V6yjfreDFshshSxx46B9LQQ+SEAqkOvJS0IngN86lOfqvv7I0eO4IEHHsB9990HABgaGsLY2BgymQzeeustrK2toVQqNe0ZuXLlinCJt0WE2BgfgF9qt96HlY1HpatGjDl/m94iffcma8rv1gttOWbEyCx3RVcMCKv5aXP8e+L3sElGt+ktcqyF60jsHjBitB3CoCfHowtCpBdClrYjbmrY7LOlCHHKz4keFiIOgP8W8TftchmUc1Ga8Yp86Utfqn1g4+VwHAeTk5N44IEHkM1mcccddyCdTmN0dBR7e3u4evUqw7SSxyVY9ipo8U1/o8MJ6vWuYzvC4LvQjxNtwuLORq2H6Zy+yG3RFSPban68qfF2zU/kHk5IWEoce3ixjqE12aawnk6JxWaFSC+OByLWwSAKkbpj0kCY5zyFSH8KkQKivRPVGhy2ktAu1b6PM0RL5OAljYyM4F3vehdOnjyJD3zgA3BdF2NjYxARrK6u4mtf+xpKpVIjL3GZyzt+jMFpc3dtwaK0bdRxElES04ihKFF1rl9zJkyuzEzEB+q56ZxmqFZ3xIjV/HhT4+0I1eqJPWzEUOQermdwWSS/Jy5E04iBc20c054aD9K0AGvEK1IrROtMj4rTgRYiAj8cyya8SFcRI9US2hsRJ1X/rh35IuEcEMdxcM899yCbzeLo0aMYGhpCKpXC66+/jpdffhmeZ129mF0S2yNCbD7UVmPqqp0Yw954BqKMqr794F3Lygr8TrurEUbp1emcPsfd0nFD23p+vKnxTs7PZILGqOU9bAythTqGVmLeA4youtjmMY0aD74XJBwTkhinJ2iuzj67yFyR3hIiTzUgGqTBv60mNirLAteszBW3GKn0jgDA0aNH8aEPfaicQ5LL5aRQKFgnrl+5cuXjXN6xipBl2JfrPWt52CiX9WTCci9svCJ96xFYy8rGWlZOIzrm/+J0Ti/TO9JxQ3vDXd+ymh9vanw5Ju9I5B5OmOFh4xU5FTHO86idgHyh3QUCGjAuL3VCCJrxWE3yeJC6nIp5PWwbG2C7xo2JCxzy3hAiLoC/g/0GhlHWt67zmLYUJQ1x/InH1PEnHlPHv/e72ppEPzY2hpWVFQGA973vfUilUjZPY5mt+ATIqemcvgq7JL4NADMNdBu3qSaSmDtqpl/GQDU5rDEOcxZi8wx87wg/dDovSKznx5sab3V+emoPm54qcezhs3Wu/VIHSydXEyFBc8lOCoCZGmLkWLfHg3RWiJh9tora4aLnkuQ5pBCpLxBG4DcwTMMuR6RWKFYjrykNP0/rfVFivkaf+V8aAC5fe74lkSIiuHjxogB+Y8SxsTEr4XTlyhWHSzsWEXIewFXLN6rVBkUIYFdNJ2n9KiIT8Kdzuu/jYE3eyAkLQ/T8dE6/xMpaHTe4reenxc7SVns4YYZo5B6OimV317e23fWtGVSPh58EsNyNazbzaPueHed62zbeuESNB4lNiGw0sSZW4YeLVnvuBYqR5AuREoAigD34HpFWBE0QttWoKKkrP+r98l2//PM6HL4VHOzdpXzD5z83N1e1OztpqwCZnc7pl2B/d39xLSunGxQhQd5BlFFwDMByUsSIpVdkIOKiTajWDCz6NMCvrHV1EERagsTIhjGWrebHJLOfafA1rPdwUgxRS6/IOctjna0xvkEfl44IcG9qfNKbGr8E+4qG7Rrbs6iewB6Mx5kOjccZs561EdrnzRfzEw6O0zFYVLMyJbCbeg8yYmSphhi51MFrPW/Wgw7Wg8pOJGI9JPnO+e/BzhtiIyYq80LiCF3SNr+7fO159dlrz6vL155Xv/1aTl023wdfn732vPrIrZ3KY8mVK1fkypUrCL5sYe+QlgTIOROGZRtbHIRiNa0UTVJ71F3VoHleUu6qRxles4PUddyIM5u776eMqFymIOm44W09PyZ/5EwDx7few50yzOPYw7bCyYzv6SrjG4QltS00yZsaP2VKM7+EhJRHNUUBao3Hsjc13raEZW9qfNabGl/GwdC0IC/hAoDrg3KjyBKr4jMtrodtI1Cr5Y3MelPj19tZ1MCIjus4eGO1vB5UdkKr7MQllZ04r7ITXflckji7dqvsRGx7GX7Z3rjREYKlGxQBjDi5zboT8fjjj9sIIDFipGfeBR5cx6T5EKnFnDH02iU+Zs0bdqNu0nlTSSrO87iI6Lt5K/BLA3e1W63xGNUzLhbrCTQj+E4181zL89PdWFOmYtYF2N2VXTHXujRon/7e1Hjd+THGbTtet+H5MWFeVkZgI3vYeFO6OQeRe9jk2zRkCJvxrXbcRQArtuNZ5zWOGQNyFvGFYM0bAdGO9Xa+zngstboOTDL8GfM6rQqcDXd960QT53C9zmu3bT/HsI6uIvqmY6xrw+SlVbM3NsyeW4hp3Z1qQnQuAFhycpurnZyLpAoRr03XG66IpRsUI7pB0RL++3qvpQE85OQ2n6cQaa/RaO7SB3fNzqDxLrIbxnBcaNd4mLyUcxZvjhvBB1mjIWExnmdU6NqJWudmkrjPt1GILNeZ37aKW4vrqzWXq4HADLxf/SpSzF3bM90yXOoYA3XnJzAaA89GNaPaxH43tIebDf1ocQys9nAz52YMoXP1bjaY69+OmuuKWPpmiwvMRxjqGwBm2jUPEYIkMAC3o8YjJMJgjhX3nfRmhcgl1PZIJVWInLdcTyfiXhdmHs/XeQ8K3hsQ9f5gvLfBPmtWnM8DWHRym11pPtk1IfLQ05tVH3/uyYmSrcH/0NObdUPLnntyIs6KVroB0dLoczWAjJPbVC0IkfKxKUQOCI+rMdwlWgCw0kkvhCn9eqYBwRTEJa+sZWW1A+d3zMxbvbFdqNVPJWJu4hAiZ+CHJ3RFiISu8QKaCxnZhu91W0QfYj48l7tpuJhwoZbmJ8JobHoPm0TXdl+/1R42oWetzPMZdKfH0Kox4hYaMDyr5c+sxuW96vJ4rJivegKmWSHS9f3cxN5/yWbMTJ5ZuwVRnN49W5YArDi5za7PTaxC5MH15p/73JMTTwH40VbFR5OCxMbb0agQqeZ9qftcJ7fphoVHIChCIqSWEDlwXAqRA8ag7V2Pam/Yq90OgapyLWFq3uFby4p04HzOoXrDsKCLc93xqyMWWhYiEXM/10kD34jKCxHGaLDmtvtVfNT4AL7QbcPFCAbr+Wnl3KpUyqm5h931LenAtUfu4RiN8NmQEdyuHLJFY0wv1DiHZUtRWBYk7QjZqhiPOEKqUGcOD6xZk1MTqxBJ0n62PFfbymoznQyhNGPYDk/XgZsdwZqO0/7veSHy3JMTPwbg02GxEYiHZoRHC4LEVpQ0+nc1RUMF6onjH0k3cKyqx6MQuc0QrBULHbjDA+N9AaTRsQ3u7p3CvudotYHnB+FyF0JvlBtxhSQZERCEiWw3c44xj1UQ2x4YOl05lwQZBFXnpxMegSrnUnV+unEuXbjuA3u4Qx6ZUxWioJEbRmEvTUPi0AiA4Ct8rI1W81dimIdTNiK1glUcrMpUd/7aJUSq7OcgvChReygijOyAfdCKNzBGYRJwyvK8g/fR8vqoJaYoRPbFQQrALQASp+hoQZDYhFE18rtGBEsJgFtHjFjltVCIEEIIIaSTQqTHr/3AOAA4bbqk9y1JESJJKN+7Z4zqoU69YIuCRyJ+F+UB0RHPzVy+9rzbrAghhBBCCCFlAXLMhOXZiJBt+CFZ2xy5zpBKwDkMPfT0pkI8vT0aEiN1PCOtGvr1vCr1jp154vhHNCqqhl2+9nxD5xQuGuDkNrnKCSGEEDKIIuQU7HuDBSJkgyM3WELkDwD89W68cA0xEoe3oeljXL72fCkh80IIIYQQ0qsipJFiNW0t4UySK0R0rTK+PYx0+fmEEEIIIYMqQKL6tlSyBL+6F8OxuoAz6APQqQT5BrnBpUkIIYQQYi1AzntT4y/BL0ltG4p11l3fOksR0j266RHRSRmEiHyRbjAGoAgg3e8LcC0rG9M5zZ1ICCGEtJ++MrhNOeZTaLxJZNfL85LuC5FexLYUbxw48JPWvwTgdJ+P6wrsmkwRQgghpHl6ti9ORe+ZM03YDdtGgLBnGIUIEncL3NIr0o38je8wgsTt43W4SCFCCCGEtJ0V+InZk0k/UW9qfBLAVbTeeT5orLjE6U8eDofgoBjpF2HVS5gu2nSREkIIIW3E5EKcRQ+EaJkKVs14L1aNTXHWXd8Sd31rjiIkuXSjs3rijfYKz0iz4Vhxh3Fp+DkjDY1f0vuIiOwP0XROnwEwC7/p0LZ5A1pZy8oqtyohhBASD8bbEFSXCj5vkcSwJZOAXs2Ds1AhqBaZdN6AUZmQzuqdFiI94TkICZGoxoTa8lolJoHiNPpcNjQkhBBCCCFJpJOhWT0TvlQRoiUxXI+uEDXNjoXikiWEEEIIIRQi/U+jnotaXhCpIkiaFSM/yWkhhBBCCCEUIo0b6IMmZOp5QHQTY/ObXLaEEEIIIYRCZHBEiI1okBp/LzGP0etcuoQQQgghhEJksGhWWEnoq5Z4seVOTgMhhBBCCOll2t3QsJ9CsqrleVQKCd3AscLVs6TJcyGEEEIIIaQnoUekcWEVJQKkweM18rfhRPc9myep7ARnjRBCCCGEUIj0OOHEc4kQIRIhSqRBMRI+1k9z7gghhBBCCIXIYAqSalT2ColKcBc016fkNwD8CaeBEEIIIYT0Ku3MEenXkr2C2s0Jo7wkcb7ODJcvIYQQQgjpVegRqS+kdB2R0Gz1q0YEWvh1Kl+TyR+EEEIIIYRCpAVjO8lIzH+n0Xgyu64hjF7l8iWEEEIIIRQi/YfE8HxpQYTYCDuW8SWEEEIIIRQi/cJzT06oNgiWOISNjTghhBBCCCFkYIVIz92pb1B8xCUEbKpq1Xo9oRghhBBCCCG9SjurZvWcoVxDjLQSUhWnaBML4UIIIYQQQkhP0M7QrF41mCsTxBu9tlrJ5c2IkGpekG+ZxxWXLyGEEEII6VVSHIIDnhAdg5ASS5HRyLHCDPW40COEEEIIIYTley1FRGWXdKl4vJPX/jUjID/D5UsIIYQQQnoVekTqi5FwmFW1JobdEGB/AOC7AJQ4VYQQQgghhEKks8Z4bFhWyxLL37UrqT3sifllLltCCCGEENLrDFQfkSZK9NqIkXYKr2qhXxkuW0IIIYQQQiHSw2LEQpgI7EKyOoUGUOCyJYQQQgghFCK3G8qJ5qGnN52Yr7MdIkX36vgSQgghhBDSDSFygOeenHCTcqGV3o8GwrS6bfyHvTIjXLKEEEIIIYRCJFqE/GGPjIPG7SV6OylMqjUuDAgEUxGslEUIIYQQQvoE0To+u/rB9XKZ23Ya7c0KI9WgCKj2eGXH9Xbnj7gA8vCrm6WaHU8nt8mVTgghhBBCEkXc5XsliRdZRYToiPOv7LAuNf62kevVTfy9C79KlgPmhxBCCCGEEAoRa0M6SWgL0aQtz1+aEBoSIVAqn/8J+GFZwmVKCCGEEEIoRHqICk+INCGQpMb/ukGhUe334W7t1Y73S1yehBBCCCGkX2lXsnovhhFFhWtVPlbLK6KbHIdh878CmxYSQgghhJA+p289IiFvSDWPhE24UzOJ6AK7yluV57Aael6ay5IQQgghhFCIJI/IqlwRPUIk4nHdgFhBxblUC7WKOm4JwCP9LgwJIYQQQggJE3to1nNPTkQZ8HEmX8fp2WimJG+t3iNScRynzvOHuAwJIYQQQgiFSIs89PSmihAEreSP2AqEEQBfryEYaoVONSJWAPsQrBIOJrsHz/sp0ANCCCGEEEIGlLgbGsLCyK8XttSMCKlbltd4aFJGELgPPb1Zeu7JiZvwPRHVwqYqy+g6ALyK32kAowDegd/ro9Y5KuznfOTN/38LwP/oqNpkQ0NCCCGEEDIAQiQQAE4d70iUmLAVIbWETU2MMNmt+FsFYAzAKwDuMb9T8D0ryoiY4O/+FMDHzM9pAHtVRIpnBEoiPB4UIoQQQgghZGCESIM0Ujq31nMbyj157skJeejpTV35c/jx556cCH6dhx/qla1xuLx5/T8E8IPY98AkAgoRQgghhBBCIWInQhLRTTwkRCLHEQnunUIhQgghhBBCkkYSQocO5GU0YPwnCc2lRAghhBBCSAMiIE6PCCGEEEIIIYTY4HAICCGEEEIIIRQihBBCCCGEEAoRQgghhBBCCImb/z8AvLvaLT0pFxwAAAAASUVORK5CYII="></h1>
+      <p class="sub">Settings save to the puck as you change them.</p>
+    </div>
+    <button id="theme" type="button"></button>
+  </header>
+
+  <div class="bar">
+    <button id="connect" class="primary">Connect</button>
+    <button id="reload" disabled>Reload</button>
+    <button id="defaults" disabled>Restore defaults</button>
+    <span id="status" class="status">Not connected</span>
+  </div>
+
+  <div id="empty" class="empty">
+    Click <strong>Connect</strong> and choose the puck's serial port.<br>
+    Needs Chrome, Edge or Firefox 151 or later. Safari cannot talk to serial devices.
+  </div>
+
+  <div id="panel" class="hide">
+    <nav class="tabs" role="tablist" aria-label="Settings">
+      <button type="button" role="tab" data-tab="puck">Puck</button>
+      <button type="button" role="tab" data-tab="waking">Waking</button>
+      <button type="button" role="tab" data-tab="chimes">Chimes</button>
+      <button type="button" role="tab" data-tab="controls">Controls</button>
+      <button type="button" role="tab" data-tab="colors">Colors</button>
+      <button type="button" role="tab" data-tab="debug">Debug</button>
+    </nav>
+    <section data-tab="puck">
+      <h2>This puck</h2>
+            <dl class="facts">
+        <dt>USB mode</dt><dd id="f-mode">...</dd>
+        <dt>Controller</dt><dd id="f-controller">...</dd>
+        <dt>Console</dt><dd id="f-console">...</dd>
+        <dt>Motion calibration</dt><dd id="f-cal">...</dd>
+      </dl>
+      <div class="actions">
+        <button data-action="pair">Pair with a console</button>
+        <button data-action="usbmode" id="btn-usbmode">Switch USB mode</button>
+        <button data-action="reboot">Reboot</button>
+        <button data-action="bootloader">Update firmware</button>
+        <button data-action="factory">Factory reset</button>
+      </div>
+      <p class="why" style="margin:.8rem 0 0">Each of these restarts the puck. To pair, open
+        <strong>Change Grip/Order</strong> on the console after it restarts. Update firmware opens a
+        NICENANO drive: copy the .uf2 onto it.</p>
+    </section>
+
+
+    <section data-tab="puck">
+      <h2>Controller type</h2>
+      <p class="why">What the puck is to the console. A change here applies at the next
+        reboot.</p>
+      <div class="row">
+        <label>Type<div class="hint">This page cannot connect while the puck is a Pro
+          Controller 2 or Joy-Con pair</div></label>
+        <div class="ctl">
+          <select data-key="usb.type">
+            <option value="0">Pro Controller</option>
+            <option value="1">Pro Controller + mouse</option>
+            <option value="2">Pro Controller 2</option>
+            <option value="3">Joy-Con pair</option>
+          </select>
+        </div>
+      </div>
+      <table class="chords">
+        <tr><th>Switch to</th><th>Hold the four back buttons and</th></tr>
+        <tr><td>Pro Controller</td><td><kbd>B</kbd></td></tr>
+        <tr><td>Pro Controller + mouse</td><td><kbd>B</kbd> + <kbd>R1</kbd></td></tr>
+        <tr><td>Pro Controller 2</td><td><kbd>A</kbd></td></tr>
+        <tr><td>Joy-Con pair</td><td><kbd>X</kbd></td></tr>
+        <tr><td>Steam dongle, until the next restart</td><td><kbd>Y</kbd></td></tr>
+      </table>
+      <p class="why" style="margin:.6rem 0 0">Hold for the chord hold time on the Controls
+        tab. The puck chimes and restarts as the new type.</p>
+    </section>
+
+    <section data-tab="puck">
+      <h2>Reported firmware</h2>
+      <p class="why">The firmware version the console is told. If the console offers a
+        controller update, accept it, and the puck raises its version and restarts.
+        The Joy-Con version is also the one a wake reports. Applies at the next
+        connection.</p>
+      <div class="row">
+        <label>Pro Controller 2</label>
+        <div class="ctl fwver"><input type="number" data-key="fw.pro2.major" min="0" max="255">.<input type="number" data-key="fw.pro2.minor" min="0" max="255">.<input type="number" data-key="fw.pro2.build" min="0" max="255"></div>
+      </div>
+      <div class="row">
+        <label>Joy-Con</label>
+        <div class="ctl fwver"><input type="number" data-key="fw.joycon.major" min="0" max="255">.<input type="number" data-key="fw.joycon.minor" min="0" max="255">.<input type="number" data-key="fw.joycon.build" min="0" max="255"></div>
+      </div>
+    </section>
+
+    <section data-tab="waking">
+      <h2>Waking the console</h2>
+      <p class="why">Hold QAM, the three dots, to wake a sleeping Switch.</p>
+      <div class="row">
+        <label>Enable waking</label>
+        <div class="ctl"><input type="checkbox" data-key="wake.enabled"></div>
+      </div>
+      <div class="row">
+        <label>Clear the lock screen<div class="hint">The two USB choices are a test</div></label>
+        <div class="ctl">
+          <select data-key="wake.unlock">
+            <option value="0">Off</option>
+            <option value="1">Over Bluetooth</option>
+            <option value="2">Over USB, after the stream</option>
+            <option value="3">Over USB, at the connection</option>
+          </select>
+        </div>
+      </div>
+      <div class="row">
+        <label>Play a sound<div class="hint">The wake chime, before waking</div></label>
+        <div class="ctl"><input type="checkbox" data-key="wake.sound"></div>
+      </div>
+      <div class="row">
+        <label>Hold time<div class="hint">How long to hold QAM, in ms</div></label>
+        <div class="ctl" data-slider="wake.hold_ms" data-step="50"></div>
+      </div>
+      <div class="row">
+        <label>Presses<div class="hint">On the lock screen. 3 or 4 clears it</div></label>
+        <div class="ctl" data-slider="wake.presses"></div>
+      </div>
+      <div class="row">
+        <label>Give up after<div class="hint">Seconds without the console answering</div></label>
+        <div class="ctl" data-slider="wake.give_up_s"></div>
+      </div>
+    </section>
+
+    <section id="chimes" data-tab="chimes">
+      <h2>Chimes</h2>
+      <p class="why">Played before a wake and before switching type. Changes keep
+        only when you press <strong>Save</strong>; <strong>Preview</strong> plays them without saving.</p>
+      <div class="row">
+        <label>Volume<div class="hint">Every chime</div></label>
+        <div class="ctl" data-slider="chime.volume"></div>
+      </div>
+      <div class="row">
+        <label>Chime on type switch<div class="hint">The wake chime is under Waking</div></label>
+        <div class="ctl"><input type="checkbox" data-key="chime.mode"></div>
+      </div>
+      <div class="row">
+        <label>Editing</label>
+        <div class="ctl"><select id="chime-pick"></select></div>
+      </div>
+      <div class="haptics" id="chime-haptics"></div>
+      <div class="graph" id="chime-roll"></div>
+      <p class="graph-hint">Double-click to add a note. Drag a note to move it, or a
+        dot to move that end. Right-click for more. Wheel zooms; drag the background to pan.</p>
+      <details class="notes-box"><summary>Note table</summary>
+      <label class="adv-toggle"><input type="checkbox" id="chime-adv"> Show timing, slides and LFO</label>
+      <div class="notes-wrap"><table class="notes" id="chime-notes"></table></div>
+      </details>
+      <div class="chime-foot">
+        <button id="chime-add">Add note</button>
+        <button id="chime-rest">Add rest</button>
+        <button id="midi-pick">Import MIDI</button>
+        <input type="file" id="midi-file" accept=".mid,.midi,audio/midi" class="hide">
+        <span class="status" id="chime-info"></span>
+      </div>
+      <div class="midi hide" id="midi-box">
+        <h3 id="midi-title"></h3>
+        <p class="why">One note at a time on each rumble motor. The mod wheel becomes an LFO.</p>
+        <div id="midi-parts"></div>
+        <div class="row">
+          <label>Start at<div class="hint">Seconds</div></label>
+          <div class="ctl"><input type="number" id="midi-start" min="0" step="0.1" value="0"></div>
+        </div>
+        <div class="row">
+          <label>Speed<div class="hint">% of the tempo</div></label>
+          <div class="ctl"><input type="number" id="midi-speed" min="25" max="400" step="5" value="100"></div>
+        </div>
+        <div class="actions">
+          <button id="midi-use" class="primary">Load into the editor</button>
+          <button id="midi-cancel">Close</button>
+        </div>
+        <ul class="midi-report" id="midi-report"></ul>
+      </div>
+      <div class="actions">
+        <button id="chime-preview">Preview</button>
+        <button id="chime-save" class="primary">Save</button>
+        <button id="chime-revert">Undo changes</button>
+        <button id="chime-default">Default chime</button>
+      </div>
+    </section>
+
+    <section data-tab="waking">
+      <h2>Wake timing</h2>
+      <p class="why">The unlock presses after a wake, in milliseconds, in steps of 30.</p>
+      <div class="row">
+        <label>Wait for the lock screen<div class="hint">After the console connects</div></label>
+        <div class="ctl" data-slider="wake.delay" data-scale="30"></div>
+      </div>
+      <div class="row">
+        <label>Press length</label>
+        <div class="ctl" data-slider="wake.press_time" data-scale="30"></div>
+      </div>
+      <div class="row">
+        <label>Gap between presses</label>
+        <div class="ctl" data-slider="wake.gap" data-scale="30"></div>
+      </div>
+      <div class="row">
+        <label>Hold before letting go<div class="hint">Before the radio goes back to the
+          Steam Controller</div></label>
+        <div class="ctl" data-slider="wake.settle" data-scale="30"></div>
+      </div>
+    </section>
+
+    <section data-tab="controls">
+      <h2>Buttons</h2>
+      <p class="why">The Steam Controller's A sits where a Nintendo controller has B.</p>
+      <div class="row">
+        <label>Face buttons<div class="hint">By label, A presses A. By position, the
+          bottom button presses B</div></label>
+        <div class="ctl">
+          <select data-key="face.position">
+            <option value="0">By label</option>
+            <option value="1">By position</option>
+          </select>
+        </div>
+      </div>
+      <p class="why">What the paddles and QAM press. As a Pro Controller 2, the upper
+        paddles are GL and GR instead. C works as a Pro Controller 2 or a Joy-Con pair,
+        and does nothing as a Switch 1 Pro. Steam + View always presses C.</p>
+      <div class="row">
+        <label>Back paddle L4<div class="hint">Upper left</div></label>
+        <div class="ctl"><select data-key="map.l4" data-targets></select></div>
+      </div>
+      <div class="row">
+        <label>Back paddle R4<div class="hint">Upper right</div></label>
+        <div class="ctl"><select data-key="map.r4" data-targets></select></div>
+      </div>
+      <div class="row">
+        <label>Back paddle L5<div class="hint">Lower left</div></label>
+        <div class="ctl"><select data-key="map.l5" data-targets></select></div>
+      </div>
+      <div class="row">
+        <label>Back paddle R5<div class="hint">Lower right</div></label>
+        <div class="ctl"><select data-key="map.r5" data-targets></select></div>
+      </div>
+      <div class="row">
+        <label>QAM<div class="hint">Holding it also wakes the console</div></label>
+        <div class="ctl"><select data-key="map.qam" data-targets></select></div>
+      </div>
+    </section>
+
+    <section data-tab="colors">
+      <h2>Colors</h2>
+      <p class="why">As shown on the console's controller screen.</p>
+      <div class="row">
+        <label>Controller</label>
+        <div class="ctl">
+          <select id="color-type">
+            <option value="pro1">Pro Controller</option>
+            <option value="pro2">Pro Controller 2</option>
+            <option value="pair">Joy-Con pair</option>
+          </select>
+        </div>
+      </div>
+      <div class="ctypes">
+        <div class="ctype" data-ctype="pro1">
+      <div class="padwrap">
+        <svg class="padview" viewBox="59.9 127.6 81.1 56.4" role="img"
+             aria-label="Preview of the colors on a Pro Controller">
+          <g stroke="var(--line)" stroke-width="0.45">
+            <path data-part="color.body" d="m 66.633026,139.45871 c -5.449541,12.38532 -5.201834,37.65138 -5.201834,37.65138 0,0 8.906307,10.60205 13.376146,1.98165 l 6.93578,-13.37615 c 0,0 -7.41342,-39.25154 -15.110092,-26.25688 z"/>
+            <path data-part="color.body" d="m 134.25956,139.48436 c 5.44955,12.38532 5.20184,37.65138 5.20184,37.65138 0,0 -8.90631,10.60205 -13.37615,1.98165 l -6.93578,-13.37615 c 0,0 7.41342,-39.25154 15.11009,-26.25688 z"/>
+            <path data-part="color.body" d="m 82.527344,129.125 c -3.814871,-0.0938 -11.94604,0.85685 -15.957032,9.96289 -2.291285,5.20184 -2.228515,7.61719 -2.228515,7.61719 0,0 7.905667,14.97172 17.154297,19.6914 0.43073,0.21981 15.146424,-0.12503 18.810546,0.0254 3.66612,-0.0895 18.37427,0.49973 18.80859,0.28711 9.32582,-4.56528 17.47852,-19.40429 17.47852,-19.40429 0,0 0.10293,-2.41314 -2.10156,-7.65235 -5.14542,-12.22861 -17.85547,-10.08398 -17.85547,-10.08398 l -2.02344,2.44531 -6.4414,0.0156 -2.64454,-1.09571 -4.92382,-0.18554 -4.927739,0.10351 -2.662109,1.05274 -6.439453,-0.125 -1.982422,-2.47657 c 0,0 -0.79283,-0.14647 -2.064453,-0.17773 z"/>
+            <path data-part="color.buttons" d="m 117.29233,144.38187 c 0,1.62455 -1.38776,2.94151 -3.09966,2.94151 -1.71189,0 -3.09966,-1.31696 -3.09966,-2.94151 0,-1.62456 1.38777,-2.94152 3.09966,-2.94152 1.7119,0 3.09966,1.31696 3.09966,2.94152 z m 4.08716,0 c 0,1.62455 1.38776,2.94151 3.09966,2.94151 1.71189,0 3.09966,-1.31696 3.09966,-2.94151 0,-1.62456 -1.38777,-2.94152 -3.09966,-2.94152 -1.7119,0 -3.09966,1.31696 -3.09966,2.94152 z m -1.75263,-2.30712 c 1.62444,0.0192 2.9577,-1.35292 2.97792,-3.0647 0.0202,-1.71177 -1.28026,-3.115 -2.9047,-3.13419 -1.62444,-0.0192 -2.9577,1.35293 -2.97792,3.0647 -0.0202,1.71178 1.28026,3.115 2.9047,3.13419 z m -0.0483,4.08687 c 1.62444,0.0192 2.92491,1.42241 2.90469,3.13419 -0.0202,1.71177 -1.35348,3.08389 -2.97792,3.0647 -1.62444,-0.0192 -2.92491,-1.42241 -2.90469,-3.13419 0.0202,-1.71177 1.35348,-3.08389 2.97792,-3.0647 z"/>
+            <circle data-part="color.buttons" cx="78.770645" cy="144.84633" r="4.211009"/>
+            <circle data-part="color.buttons" cx="109.30046" cy="155.74541" r="4.211009"/>
+            <path data-part="color.buttons" d="m 42.251953,118.29492 -3.048828,0.0176 -0.111328,8.26953 -8.128906,0.0586 0.01563,2.98046 -0.01563,2.97852 8.128906,0.0586 0.111328,8.26953 3.048828,0.0176 3.048828,-0.0176 0.111328,-8.26953 8.128907,-0.0586 -0.01563,-2.97852 0.01563,-2.98046 -8.128907,-0.0586 -0.111328,-8.26953 z" transform="matrix(0.55005193,0,0,0.55005193,64.7704,84.858287)"/>
+          </g>
+        </svg>
+      </div>
+      <div class="row">
+        <label>Body</label>
+        <div class="ctl"><input type="color" data-color="color.body"></div>
+      </div>
+      <div class="row">
+        <label>Buttons</label>
+        <div class="ctl"><input type="color" data-color="color.buttons"></div>
+      </div>
+        </div>
+        <div class="ctype" data-ctype="pro2">
+      <div class="padwrap">
+        <svg class="padview" viewBox="59.9 127.6 81.1 56.4" role="img"
+             aria-label="Preview of the colors on a Pro Controller 2">
+          <g stroke="var(--line)" stroke-width="0.45">
+            <path data-part="color.pro2.grip" d="m 66.633026,139.45871 c -5.449541,12.38532 -5.201834,37.65138 -5.201834,37.65138 0,0 8.906307,10.60205 13.376146,1.98165 l 6.93578,-13.37615 c 0,0 -7.41342,-39.25154 -15.110092,-26.25688 z"/>
+            <path data-part="color.pro2.grip" d="m 134.25956,139.48436 c 5.44955,12.38532 5.20184,37.65138 5.20184,37.65138 0,0 -8.90631,10.60205 -13.37615,1.98165 l -6.93578,-13.37615 c 0,0 7.41342,-39.25154 15.11009,-26.25688 z"/>
+            <path data-part="color.pro2.body" d="m 82.527344,129.125 c -3.814871,-0.0938 -11.94604,0.85685 -15.957032,9.96289 -2.291285,5.20184 -2.228515,7.61719 -2.228515,7.61719 0,0 7.905667,14.97172 17.154297,19.6914 0.43073,0.21981 15.146424,-0.12503 18.810546,0.0254 3.66612,-0.0895 18.37427,0.49973 18.80859,0.28711 9.32582,-4.56528 17.47852,-19.40429 17.47852,-19.40429 0,0 0.10293,-2.41314 -2.10156,-7.65235 -5.14542,-12.22861 -17.85547,-10.08398 -17.85547,-10.08398 l -2.02344,2.44531 -6.4414,0.0156 -2.64454,-1.09571 -4.92382,-0.18554 -4.927739,0.10351 -2.662109,1.05274 -6.439453,-0.125 -1.982422,-2.47657 c 0,0 -0.79283,-0.14647 -2.064453,-0.17773 z"/>
+            <path data-part="color.pro2.buttons" d="m 117.29233,144.38187 c 0,1.62455 -1.38776,2.94151 -3.09966,2.94151 -1.71189,0 -3.09966,-1.31696 -3.09966,-2.94151 0,-1.62456 1.38777,-2.94152 3.09966,-2.94152 1.7119,0 3.09966,1.31696 3.09966,2.94152 z m 4.08716,0 c 0,1.62455 1.38776,2.94151 3.09966,2.94151 1.71189,0 3.09966,-1.31696 3.09966,-2.94151 0,-1.62456 -1.38777,-2.94152 -3.09966,-2.94152 -1.7119,0 -3.09966,1.31696 -3.09966,2.94152 z m -1.75263,-2.30712 c 1.62444,0.0192 2.9577,-1.35292 2.97792,-3.0647 0.0202,-1.71177 -1.28026,-3.115 -2.9047,-3.13419 -1.62444,-0.0192 -2.9577,1.35293 -2.97792,3.0647 -0.0202,1.71178 1.28026,3.115 2.9047,3.13419 z m -0.0483,4.08687 c 1.62444,0.0192 2.92491,1.42241 2.90469,3.13419 -0.0202,1.71177 -1.35348,3.08389 -2.97792,3.0647 -1.62444,-0.0192 -2.92491,-1.42241 -2.90469,-3.13419 0.0202,-1.71177 1.35348,-3.08389 2.97792,-3.0647 z"/>
+            <circle data-part="color.pro2.highlight" cx="78.770645" cy="144.84633" r="4.211009"/>
+            <circle data-part="color.pro2.highlight" cx="109.30046" cy="155.74541" r="4.211009"/>
+            <path data-part="color.pro2.buttons" d="m 42.251953,118.29492 -3.048828,0.0176 -0.111328,8.26953 -8.128906,0.0586 0.01563,2.98046 -0.01563,2.97852 8.128906,0.0586 0.111328,8.26953 3.048828,0.0176 3.048828,-0.0176 0.111328,-8.26953 8.128907,-0.0586 -0.01563,-2.97852 0.01563,-2.98046 -8.128907,-0.0586 -0.111328,-8.26953 z" transform="matrix(0.55005193,0,0,0.55005193,64.7704,84.858287)"/>
+          </g>
+        </svg>
+      </div>
+      <div class="row">
+        <label>Body</label>
+        <div class="ctl"><input type="color" data-color="color.pro2.body"></div>
+      </div>
+      <div class="row">
+        <label>Buttons</label>
+        <div class="ctl"><input type="color" data-color="color.pro2.buttons"></div>
+      </div>
+      <div class="row">
+        <label>Highlight<div class="hint">Keep it different from the body</div></label>
+        <div class="ctl"><input type="color" data-color="color.pro2.highlight"></div>
+      </div>
+      <div class="row">
+        <label>Grips<div class="hint">Keep it different from the body</div></label>
+        <div class="ctl"><input type="color" data-color="color.pro2.grip"></div>
+      </div>
+        </div>
+        <div class="ctype" data-ctype="pair">
+      <div class="padwrap">
+        <svg class="padview pairview" viewBox="22 8 108 136" role="img"
+             aria-label="Preview of the colors on a Joy-Con pair">
+          <g transform="matrix(1.2500526,0,0,1.2500526,-61.001303,-139.63787)">
+            <rect x="114.44149" y="127.63435" width="6.4816833" height="88.221443" data-part="color.jcr.highlight"/>
+            <path d="m 120.7458,121.90362 -0.0624,99.43887 c 20.72761,1.90704 29.79113,-9.94217 30.74762,-28.38541 0.72603,-13.99938 0.57918,-28.43519 -0.0516,-43.11297 -0.92407,-21.50244 -11.71949,-28.54441 -30.63354,-27.94049 z" data-part="color.jcr.body" stroke="var(--line)" stroke-width="1.1"/>
+            <path d="m 126.51833,131.23794 v -2.3669 h 1.94612 v 2.31431 h 2.10393 v 1.84093 h -2.10393 v 2.26172 h -1.84092 v -2.31432 h -2.31432 v -1.78833 z" data-part="color.jcr.buttons"/>
+            <circle cx="129.52095" cy="190.33839" r="3.3650029" data-part="color.jcr.buttons"/>
+            <rect x="127.10506" y="197.97435" width="5.1337872" height="5.1337872" data-part="color.jcr.buttons"/>
+            <circle cx="136.34869" cy="172.04657" r="8.5638332" data-part="color.jcr.highlight"/>
+            <circle cx="136.37849" cy="172.10803" r="6.8401332" fill="#2a2a2a"/>
+            <circle cx="135.90681" cy="140.13718" r="3.2963352" data-part="color.jcr.buttons"/>
+            <circle cx="129.18259" cy="146.96077" r="3.2963352" data-part="color.jcr.buttons"/>
+            <circle cx="142.65416" cy="146.65068" r="3.2963352" data-part="color.jcr.buttons"/>
+            <circle cx="135.96581" cy="153.48669" r="3.2963352" data-part="color.jcr.buttons"/>
+          </g>
+          <g transform="matrix(-1.2500526,0,0,1.2500526,213.11797,-139.63787)">
+            <rect x="114.44149" y="127.63435" width="6.4816833" height="88.221443" data-part="color.jcl.highlight"/>
+            <path d="m 62.48294,12.7454 0.078,124.30382 C 36.650341,139.43312 25.320464,124.62099 24.124801,101.56597 23.217225,84.066006 23.400796,66.020479 24.189304,47.672482 25.34444,20.793301 38.839283,11.990468 62.48284,12.7454 Z" transform="matrix(-0.79996635,0,0,0.79996635,170.4872,111.7056)" data-part="color.jcl.body" stroke="var(--line)" stroke-width="1.1"/>
+            <rect x="127.53779" y="186.72327" width="5.1337872" height="5.1337872" data-part="color.jcl.buttons"/>
+            <circle cx="136.25227" cy="146.50352" r="8.6534557" data-part="color.jcl.highlight"/>
+            <circle cx="136.28358" cy="146.5681" r="6.9426394" fill="#2a2a2a"/>
+            <circle cx="136.32779" cy="165.01936" r="3.2963352" data-part="color.jcl.buttons"/>
+            <circle cx="129.60356" cy="171.84296" r="3.2963352" data-part="color.jcl.buttons"/>
+            <circle cx="143.07513" cy="171.53287" r="3.2963352" data-part="color.jcl.buttons"/>
+            <circle cx="136.38678" cy="178.36888" r="3.2963352" data-part="color.jcl.buttons"/>
+            <rect x="-130.12808" y="130.69655" width="5.9424362" height="2.382746" ry="0" transform="scale(-1,1)" data-part="color.jcl.buttons"/>
+          </g>
+        </svg>
+      </div>
+          <div class="pairpick">
+            <div><h4>Left</h4>
+      <div class="row">
+        <label>Body</label>
+        <div class="ctl"><input type="color" data-color="color.jcl.body"></div>
+      </div>
+      <div class="row">
+        <label>Buttons</label>
+        <div class="ctl"><input type="color" data-color="color.jcl.buttons"></div>
+      </div>
+      <div class="row">
+        <label>Highlight</label>
+        <div class="ctl"><input type="color" data-color="color.jcl.highlight"></div>
+      </div>
+      <div class="row">
+        <label>Grips</label>
+        <div class="ctl"><input type="color" data-color="color.jcl.grip"></div>
+      </div>
+            </div>
+            <div><h4>Right</h4>
+      <div class="row">
+        <label>Body</label>
+        <div class="ctl"><input type="color" data-color="color.jcr.body"></div>
+      </div>
+      <div class="row">
+        <label>Buttons</label>
+        <div class="ctl"><input type="color" data-color="color.jcr.buttons"></div>
+      </div>
+      <div class="row">
+        <label>Highlight</label>
+        <div class="ctl"><input type="color" data-color="color.jcr.highlight"></div>
+      </div>
+      <div class="row">
+        <label>Grips</label>
+        <div class="ctl"><input type="color" data-color="color.jcr.grip"></div>
+      </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section data-tab="controls">
+      <h2>Trackpad mouse</h2>
+      <p class="why">The right trackpad moves a cursor, as the Pro Controller + mouse and
+        as the Joy-Con pair.</p>
+      <div class="row">
+        <label>Speed<div class="hint">Lower is faster</div></label>
+        <div class="ctl" data-slider="mouse.speed"></div>
+      </div>
+      <div class="row">
+        <label>Glide<div class="hint">How much it coasts after you lift, in %</div></label>
+        <div class="ctl" data-slider="mouse.glide"></div>
+      </div>
+    </section>
+
+    <section data-tab="controls">
+      <h2>Steam Controller radio</h2>
+      <p class="why">The channel the puck and the Steam Controller talk on, 2400 MHz
+        plus this number. 18 sits inside Wi-Fi channel 1. If the controller drops out
+        near busy Wi-Fi, try 76. Applies at the next power-up.</p>
+      <div class="row">
+        <label>Channel<div class="hint">2 to 80</div></label>
+        <div class="ctl"><input type="number" data-key="rf.channel" min="2" max="80"></div>
+      </div>
+    </section>
+
+    <section data-tab="controls">
+      <h2>Gyro</h2>
+      <p class="why">How strongly each turn of the controller moves the view, as the
+        Pro Controller 2 or the Joy-Con pair. 0 turns that axis off. Applies right
+        away. Keep up and down and tilt near 1.0, and raise the sensitivity in the
+        game instead.</p>
+      <div class="row">
+        <label>Up and down<div class="hint">Pitch, 1.0 by default</div></label>
+        <div class="ctl" data-slider="gyro.pitch" data-scale="0.1"></div>
+      </div>
+      <div class="row">
+        <label>Left and right<div class="hint">Yaw, 2.7 by default</div></label>
+        <div class="ctl" data-slider="gyro.yaw" data-scale="0.1"></div>
+      </div>
+      <div class="row">
+        <label>Tilt<div class="hint">Roll, 1.0 by default</div></label>
+        <div class="ctl" data-slider="gyro.roll" data-scale="0.1"></div>
+      </div>
+    </section>
+
+    <section data-tab="controls">
+      <h2>Trackpads</h2>
+      <div class="row">
+        <label>Trackpads as sticks<div class="hint">Pro Controller 2. A touched pad
+          moves its side's stick to where your thumb is.</div></label>
+        <div class="ctl"><input type="checkbox" data-key="pad.sticks"></div>
+      </div>
+    </section>
+
+    <section data-tab="controls">
+      <h2>Rumble and chords</h2>
+      <div class="row">
+        <label>Enable rumble</label>
+        <div class="ctl"><input type="checkbox" data-key="rumble.enabled"></div>
+      </div>
+      <div class="row">
+        <label>Rumble strength<div class="hint">% of what the console asks</div></label>
+        <div class="ctl" data-slider="rumble.strength"></div>
+      </div>
+      <div class="row">
+        <label>Chord hold<div class="hint">How long to hold a type chord, in ms. Steam + Y
+          turns the controller off after a short hold</div></label>
+        <div class="ctl" data-slider="chord.hold_ms" data-step="50"></div>
+      </div>
+    </section>
+
+    <section data-tab="debug">
+      <h2>Debug log</h2>
+      <p class="why">Off by default. When it's on, the puck saves what it saw over the last three
+        boots, and saving can briefly pause the controller. Turn it on to chase a problem, play
+        until it happens, then bring the puck back here and load the log.</p>
+      <div class="row">
+        <label>Debug logging</label>
+        <div class="ctl"><input type="checkbox" data-key="debug.log"></div>
+      </div>
+      <div class="actions">
+        <button type="button" id="log-load">Load log</button>
+        <button type="button" id="log-copy" disabled>Copy log</button>
+      </div>
+      <pre id="log" class="log hide"></pre>
+
+      <h2>Gyro meter</h2>
+      <p class="why">What the controller's motion looks like when it reaches the puck. Press
+        Start, swing the controller as fast as you would in a game for a few seconds, then
+        press Stop and copy the result. To measure a controller type, play for at least 10
+        seconds, then turn the controller off or chord to another type, and load the log
+        here. That is saved even with debug logging off, but never during play.</p>
+      <div class="actions">
+        <button type="button" id="imu-run">Start</button>
+        <button type="button" id="imu-copy" disabled>Copy result</button>
+      </div>
+      <pre id="imu" class="log hide"></pre>
+    </section>
+
+    <footer id="fw"></footer>
+  </div>
+</main>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+
+  /* The theme toggle: dark by default, a choice remembered in this browser. */
+  function showThemeButton() {
+    const light = document.documentElement.dataset.theme === 'light';
+    $('#theme').textContent = light ? 'Dark mode' : 'Light mode';
+  }
+  $('#theme').addEventListener('click', () => {
+    const light = document.documentElement.dataset.theme !== 'light';
+    if (light) { document.documentElement.dataset.theme = 'light'; }
+    else { delete document.documentElement.dataset.theme; }
+    try { localStorage.setItem('theme', light ? 'light' : 'dark'); } catch (e) {}
+    showThemeButton();
+  });
+  showThemeButton();
+
+  /*
+   * The tabs: each card names its tab in data-tab, and only that tab's cards
+   * show. The last one picked is remembered in this browser. Arrow keys move
+   * between tabs, as a tab list does.
+   */
+  const tabs = [...document.querySelectorAll('.tabs [role="tab"]')];
+  /* drawRoll()'s flag, declared up here because restoring the Chimes tab
+     below draws the graph before the rest of the script has run. */
+  let rollQueued = false;
+  function showTab(name, focus) {
+    if (!tabs.some(t => t.dataset.tab === name)) { name = tabs[0].dataset.tab; }
+    for (const t of tabs) {
+      const on = t.dataset.tab === name;
+      t.setAttribute('aria-selected', on);
+      t.tabIndex = on ? 0 : -1;
+      if (on && focus) { t.focus(); }
+    }
+    document.querySelectorAll('#panel > section').forEach(s =>
+      s.classList.toggle('off', s.dataset.tab !== name));
+    try { localStorage.setItem('tab', name); } catch (e) {}
+    /* The chime timeline sizes itself to its card, which was hidden. */
+    if (name === 'chimes') { drawRoll(); }
+  }
+  for (const t of tabs) {
+    t.addEventListener('click', () => showTab(t.dataset.tab));
+    t.addEventListener('keydown', e => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) { return; }
+      const i = (tabs.indexOf(t) + step + tabs.length) % tabs.length;
+      showTab(tabs[i].dataset.tab, true);
+      e.preventDefault();
+    });
+  }
+  let savedTab = null;
+  try { savedTab = localStorage.getItem('tab'); } catch (e) {}
+  showTab(savedTab);
+
+  const statusEl = $('#status');
+  let port = null, writer = null, reader = null, buf = '', waiters = [];
+  let limits = {}, targets = [], poll = null, busy = false;
+
+  const setStatus = (msg, cls) => {
+    statusEl.textContent = msg;
+    statusEl.className = 'status ' + (cls || '');
+  };
+
+  /*
+   * The puck's console belongs to a running firmware that prints RF counters
+   * and heartbeats constantly, so replies are wrapped in markers and we fish
+   * them out of the stream rather than expecting the device to go quiet.
+   */
+  function feed(text) {
+    buf += text;
+    let i;
+    while ((i = buf.indexOf('CFG>>>')) !== -1) {
+      const start = buf.lastIndexOf('<<<CFG', i);
+      const body = start === -1 ? '' : buf.slice(start + 6, i);
+      buf = buf.slice(i + 6);
+      const w = waiters.shift();
+      if (w) { w(parse(body)); }
+    }
+    /* Roomy enough for the debug log, the longest reply */
+    if (buf.length > 65536) { buf = buf.slice(-16384); }
+  }
+
+  /*
+   * Replies are key=value lines, but `field`, `target` and `note` repeat, so
+   * those go into a list instead of overwriting each other.
+   */
+  function parse(body) {
+    const out = { field: [], target: [], note: [], raw: body };
+    for (const line of body.split(/\r?\n/)) {
+      const m = line.match(/^\s*([a-z][\w.]*)=(.*)$/i);
+      if (!m) { continue; }
+      if (Array.isArray(out[m[1]])) { out[m[1]].push(m[2].trim()); }
+      else { out[m[1]] = m[2].trim(); }
+    }
+    return out;
+  }
+
+  /*
+   * One command at a time. Replies carry no request id and are matched to
+   * commands by order, so two in flight would pair each answer with the wrong
+   * question, and stay wrong for the rest of the session.
+   */
+  async function send(cmd, timeoutMs) {
+    while (busy) { await new Promise(r => setTimeout(r, 20)); }
+    busy = true;
+    try {
+      return await new Promise((resolve, reject) => {
+        const onReply = v => { clearTimeout(t); resolve(v); };
+        const t = setTimeout(() => {
+          waiters = waiters.filter(w => w !== onReply);
+          reject(new Error('no reply from the puck'));
+        }, timeoutMs || 3000);
+        waiters.push(onReply);
+        writer.write(new TextEncoder().encode('$' + cmd + '\n')).catch(reject);
+      });
+    } finally {
+      busy = false;
+    }
+  }
+
+  /* --- controls the firmware describes ------------------------------------
+   *
+   * Ranges and mapping choices come from the puck, not from this file. A page
+   * carrying its own copy would go quietly wrong against a firmware that moved
+   * a limit, and the two are updated separately.
+   */
+  /* Targets numbered 0 up with plain names, and every field with a range. */
+  const wholeFields = d =>
+    d.target.length > 1 &&
+    d.target.every((t, i) => new RegExp('^' + i + ',[a-z]+$').test(t)) &&
+    d.field.length > 0 && d.field.every(f => /^[\w.]+,\d+,\d+$/.test(f));
+
+  async function describe() {
+    let d = await send('fields');
+    for (let tries = 0; !wholeFields(d) && tries < 2; tries++) {
+      d = await send('fields');
+    }
+    if (!wholeFields(d)) { throw new Error('the puck\'s settings list came back damaged'); }
+    limits = {};
+    for (const f of d.field) {
+      const [key, min, max] = f.split(',');
+      limits[key] = { min: +min, max: +max };
+    }
+    targets = d.target.map(t => {
+      const c = t.indexOf(',');
+      return { value: t.slice(0, c), name: t.slice(c + 1) };
+    });
+
+    for (const sel of document.querySelectorAll('select[data-targets]')) {
+      sel.innerHTML = '';
+      for (const t of targets) {
+        const o = document.createElement('option');
+        o.value = t.value;
+        o.textContent = t.name === 'none' ? 'Not mapped' : t.name.toUpperCase();
+        sel.appendChild(o);
+      }
+    }
+
+    for (const box of document.querySelectorAll('[data-slider]')) {
+      if (box.dataset.built) { continue; }
+      const key = box.dataset.slider;
+      const lim = limits[key] || { min: 0, max: 255 };
+      /* A scaled slider shows ms while the puck counts 30 ms reports, or
+         a gain in tenths while the puck stores whole numbers. */
+      const scale = +box.dataset.scale || 1;
+      const min = +(lim.min * scale).toFixed(3), max = +(lim.max * scale).toFixed(3);
+      const step = box.dataset.step || scale;
+      const sc = scale !== 1 ? '" data-scale="' + scale : '';
+      box.innerHTML =
+        '<input type="range" min="' + min + '" max="' + max +
+        '" step="' + step + '">' +
+        '<input type="number" data-key="' + key + sc + '" min="' + min +
+        '" max="' + max + '" step="' + step + '">';
+      const range = box.querySelector('input[type=range]');
+      const num = box.querySelector('input[type=number]');
+      /* The slider drives the number, and only the number talks to the puck,
+         so dragging does not fire a write per pixel. */
+      range.addEventListener('input', () => { num.value = range.value; });
+      range.addEventListener('change', () => {
+        num.value = range.value;
+        num.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      num.addEventListener('input', () => { range.value = num.value; });
+      box.dataset.built = '1';
+    }
+  }
+
+  /* --- values ------------------------------------------------------------ */
+
+  const hex2 = n => n.toString(16).padStart(2, '0');
+
+  async function load() {
+    const v = await send('get');
+    $('#empty').classList.add('hide');
+    $('#panel').classList.remove('hide');
+
+    for (const el of document.querySelectorAll('[data-key]')) {
+      let val = v[el.dataset.key];
+      if (val === undefined) { continue; }
+      if (el.dataset.scale) { val = String(+(val * el.dataset.scale).toFixed(3)); }
+      if (el.type === 'checkbox') { el.checked = val !== '0'; }
+      else { el.value = val; }
+      if (el.type === 'number') {
+        const range = el.parentElement.querySelector('input[type=range]');
+        if (range) { range.value = val; }
+      }
+    }
+
+    for (const el of document.querySelectorAll('[data-color]')) {
+      const k = el.dataset.color;
+      if (v[k + '.r'] === undefined) { continue; }
+      colorStored[k] = '#' + hex2(+v[k + '.r']) + hex2(+v[k + '.g']) +
+                       hex2(+v[k + '.b']);
+    }
+    showColors();
+    $('#color-type').value = COLOR_TYPE_OF[+v['usb.type']] || 'pro1';
+    showColorType();
+
+    $('#fw').textContent = 'Settings format version ' + (v.version || '?') +
+                           ' · changes save immediately';
+    paintPad();
+    setStatus('Loaded', 'ok');
+  }
+
+  async function change(el) {
+    const key = el.dataset.key;
+    let val = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value;
+    if (el.dataset.scale) {
+      val = Math.round(val / el.dataset.scale);
+      el.value = +(val * el.dataset.scale).toFixed(3);
+      const range = el.parentElement.querySelector('input[type=range]');
+      if (range) { range.value = el.value; }
+    }
+    try {
+      const r = await send('set ' + key + ' ' + val);
+      if (r.error) {
+        /* The firmware validates ranges itself, so show its complaint and put
+           the control back to what the device actually holds. */
+        setStatus(r.error, 'bad');
+        await load();
+      } else {
+        setStatus('Saved ' + key, 'ok');
+      }
+    } catch (e) {
+      setStatus(String(e.message || e), 'bad');
+    }
+  }
+
+  /* Each type keeps its own colors, so the pickers show what is stored. */
+  const colorStored = {};
+
+  /* One type's colors at a time; it opens on the type the puck is saved as. */
+  const COLOR_TYPE_OF = ['pro1', 'pro1', 'pro2', 'pair'];   /* by usb.type */
+
+  function showColorType() {
+    const which = $('#color-type').value;
+    for (const el of document.querySelectorAll('.ctype')) {
+      el.classList.toggle('on', el.dataset.ctype === which);
+    }
+  }
+  $('#color-type').addEventListener('change', showColorType);
+
+  function showColors() {
+    for (const el of document.querySelectorAll('[data-color]')) {
+      const shown = colorStored[el.dataset.color];
+      if (shown) { el.value = shown; }
+    }
+    paintPad();
+  }
+
+  /* A color is three settings; send all three, then report once. */
+  async function changeColor(el) {
+    const k = el.dataset.color;
+    const m = el.value.match(/^#(..)(..)(..)$/);
+    if (!m) { return; }
+    try {
+      for (const [i, part] of ['r', 'g', 'b'].entries()) {
+        const r = await send('set ' + k + '.' + part + ' ' +
+                             parseInt(m[i + 1], 16));
+        if (r.error) { setStatus(r.error, 'bad'); return; }
+      }
+      colorStored[k] = el.value.toLowerCase();
+      setStatus('Saved ' + k + ' · replug the puck to see it', 'ok');
+      showColors();
+    } catch (e) {
+      setStatus(String(e.message || e), 'bad');
+    }
+  }
+
+  /* --- chimes -------------------------------------------------------------
+   *
+   * The puck stores each note as Hz and ms; this edits note names. The chime
+   * names and the limits come from the puck, like the slider ranges, so the
+   * editor only offers what the firmware has and will take. Each chime keeps
+   * its own edits while you move between them, and nothing saves until Save.
+   */
+  const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const CHIME_LABELS = {
+    wake: 'Wake', dongle: 'To Steam dongle', pro: 'To Pro Controller',
+    mouse: 'To Pro Controller + mouse', pro2: 'To Pro Controller 2', pair: 'To Joy-Con pair',
+  };
+  const CHANNEL_LABELS = {
+    0: 'Left trackpad', 1: 'Right trackpad', 3: 'Left rumble', 4: 'Right rumble',
+  };
+  const channelLabel = h => CHANNEL_LABELS[h] || 'Haptic ' + h;
+  /* The puck lists its haptics default first; right rumble if it did not. */
+  const defaultChannel = () =>
+    (chimeLim && chimeLim.channels.length) ? chimeLim.channels[0] : 4;
+  let chimeLim = null, chimeCur = null;
+  const chimes = {};	/* name -> { saved, edit } */
+
+  /* MIDI note number to Hz, rounded the way the firmware stores it. A4 = 69. */
+  const midiHz = m => Math.round(440 * Math.pow(2, (m - 69) / 12));
+  const hzMidi = hz => Math.round(69 + 12 * Math.log2(hz / 440));
+  const noteName = m => NOTE_NAMES[m % 12] + (Math.floor(m / 12) - 1);
+  const noteHz = n => n.midi === null ? 0 : midiHz(n.midi);
+  const copyNotes = list => list.map(n => ({ ...n }));
+  /* A plain note, or a rest with midi null: every field a note has. */
+  const newNote = (midi, ms, ch) => ({ midi, ms, ch, wait: ms, lfo: 0, depth: 0,
+                                       vib: 0, to: null, str: 0 });
+  /* From the first note to the end of the last to stop: a note sounds for ms,
+     and the next starts wait ms after it does. */
+  function chimeLength(list) {
+    let start = 0, end = 0;
+    for (const n of list) {
+      end = Math.max(end, start + (+n.ms || 0));
+      start += +n.wait || 0;
+    }
+    return Math.max(end, start);
+  }
+  const chimeLabel = name => CHIME_LABELS[name] || name;
+  const cur = () => chimes[chimeCur];
+  const isDirty = c => JSON.stringify(c.edit) !== JSON.stringify(c.saved);
+
+  function chimeFrom(name, r) {
+    chimeLim = {
+      maxNotes: +r.max_notes, hzMin: +r.hz_min, hzMax: +r.hz_max,
+      msMin: +r.ms_min, msMax: +r.ms_max, restMin: +r.rest_ms_min,
+      totalMax: +r.total_ms_max, lfoMax: +r.lfo_max, depthMax: +r.depth_max,
+      vibMax: +r.vibrate_max || 0,
+      strMin: +r.strength_min || 0, strMax: +r.strength_max || 0,
+      channels: (r.channels || '').split(',').filter(Boolean).map(Number),
+    };
+    const saved = r.note.map(line => {
+      const [hz, ms, ch, wait, lfo, depth, vib, to, str] = line.split(',').map(Number);
+      return { midi: hz ? hzMidi(hz) : null, ms,
+               ch: hz && !isNaN(ch) ? ch : defaultChannel(),
+               wait: isNaN(wait) ? ms : wait, lfo: lfo || 0, depth: depth || 0,
+               vib: hz && vib || 0, to: hz && to ? hzMidi(to) : null, str: hz && str || 0 };
+    });
+    chimes[name] = { saved, edit: copyNotes(saved) };
+    if (name === chimeCur) { showChime(); }
+  }
+
+  async function loadChimes() {
+    const list = await send('chime names');
+    if (list.error || !list.names) {
+      setStatus(list.error || 'the puck listed no chimes', 'bad');
+      return;
+    }
+    const names = list.names.split(',');
+    for (const name of names) {
+      const r = await send('chime ' + name + ' get');
+      if (r.error) { setStatus(r.error, 'bad'); return; }
+      chimeFrom(name, r);
+    }
+
+    const pick = $('#chime-pick');
+    pick.replaceChildren(...selectOf(names.map(n => [n, chimeLabel(n)])).options);
+    if (!names.includes(chimeCur)) { chimeCur = names[0]; }
+    pick.value = chimeCur;
+    showChime();
+  }
+
+  /* A note as $chime takes it, leaving out the fields older firmware lacks. */
+  const noteArg = n => n.midi === null
+    ? '0:' + n.ms + ':' + n.ch + ':' + n.ms
+    : [noteHz(n), n.ms, n.ch, n.wait, n.lfo, n.depth]
+        .concat(chimeLim.vibMax ? [n.vib] : [])
+        .concat(chimeLim.strMax ? [n.to === null ? 0 : midiHz(n.to), n.str] : [])
+        .join(':');
+  const chimeArgs = () => cur().edit.map(noteArg).join(' ');
+
+  /* A note's vibration is a low buzz on the rumble it is not on, as the
+     firmware plays it. */
+  const VIB_LABELS = ['Off', 'Smooth', 'Rough'];
+  const vibHaptic = ch => ch === 3 ? 4 : 3;
+
+  function chimeInfo() {
+    const list = cur().edit;
+    const total = chimeLength(list);
+    const info = $('#chime-info');
+    const clash = [...clashes(starts(list))].map(n => list.indexOf(n) + 1)
+      .sort((a, b) => a - b);
+    /* The puck refuses these, so say so before Save does. */
+    const slideLfo = list.findIndex(n => n.midi !== null && n.to !== null && n.lfo && n.depth);
+    const bad = total > chimeLim.totalMax || slideLfo >= 0;
+    info.textContent = list.length + ' of ' + chimeLim.maxNotes + ' notes · ' +
+      (total / 1000).toFixed(2) + ' s' +
+      (total > chimeLim.totalMax
+        ? ' · over the ' + (chimeLim.totalMax / 1000) + ' s limit' : '') +
+      (slideLfo >= 0 ? ' · note ' + (slideLfo + 1) + ' slides and has an LFO, which a slide cannot' : '') +
+      (clash.length ? ' · notes ' + clash.join(', ') +
+        ' share a haptic at once, so one cuts another off' : '') +
+      (isDirty(cur()) ? ' · not saved' : '');
+    info.className = 'status ' + (bad ? 'bad' : '');
+
+    /* Mark every chime with unsaved edits in the picker, so changes left on
+       another chime are not forgotten. Not mid-drag: it settles on release. */
+    if (!drag) {
+      for (const o of $('#chime-pick').options) {
+        const c = chimes[o.value];
+        o.textContent = chimeLabel(o.value) + (c && isDirty(c) ? ' (not saved)' : '');
+      }
+    }
+
+    const full = list.length >= chimeLim.maxNotes;
+    $('#chime-add').disabled = full;
+    $('#chime-rest').disabled = full;
+    drawRoll();
+  }
+
+  /* On a chime newly in the editor, show the timing and LFO columns if it
+     uses them. After that they stay as the checkbox says. */
+  function showChime() {
+    $('#chime-adv').checked = usesAdv(cur().edit);
+    chimeSel = -1;
+    graphSel = null;
+    resetView();
+    drawHaptics();
+    renderChime();
+  }
+  $('#chime-adv').onchange = () =>
+    $('#chime-notes').classList.toggle('show-adv', $('#chime-adv').checked);
+
+  /* A <select> of [value, text] pairs. */
+  function selectOf(options, value) {
+    const s = document.createElement('select');
+    for (const [v, t] of options) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = t;
+      s.appendChild(o);
+    }
+    if (value !== undefined) { s.value = value; }
+    return s;
+  }
+
+  function chimeButton(text, title, disabled, onclick) {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.title = title;
+    b.disabled = disabled;
+    b.onclick = onclick;
+    return b;
+  }
+
+  /* Whether a chime sets any note apart from the simple case, so the timing
+     and LFO columns show without being asked for. */
+  const usesAdv = list => list.some(n => n.midi !== null &&
+    (n.wait !== n.ms || n.lfo || n.to !== null || n.str));
+  let chimeSel = -1;	/* the note picked in the timeline or the table */
+
+  function selectNote(i) {
+    chimeSel = i;
+    graphSel = (cur() && cur().edit[i]) || null;
+    document.querySelectorAll('#chime-notes tr[data-i]').forEach(tr =>
+      tr.classList.toggle('sel', +tr.dataset.i === i));
+    drawRoll();
+  }
+
+  /*
+   * THE GRAPH: the whole tune on one pitch-by-time grid, each note a bar in its
+   * haptic's color, and a slide a straight line to its target pitch.
+   *
+   * The puck stores notes in order with the wait to the next, but the graph
+   * edits start times. resequence() turns them back into order and waits,
+   * adding rests where a gap is longer than one wait can be.
+   */
+  const HAPTIC_COLORS = { 4: '#5b8def', 3: '#e0a040', 1: '#4cc47c', 0: '#c678dd' };
+  const hapticColor = h => HAPTIC_COLORS[h] || '#888';
+  const PLOT_H = 420, GUTTER = 34, AXIS = 16, SNAP = 10, MIN_ROWS = 12;
+  let graphSel = null;		/* the selected note object */
+  let newHaptic = null;		/* the haptic a double-click adds on */
+  /* What is in view: t0 and span in ms, top the pitch at the top edge and rows
+     how many fit. Zooming changes span and rows together, so a row's height
+     follows. */
+  let view = { t0: 0, span: 1000, top: 84, rows: 36 };
+  let drag = null;
+  let lastEmptyClick = null;
+  const undo = {};		/* chime name -> snapshots, newest last */
+
+  const restNote = ms => newNote(null, ms, defaultChannel());
+  const pitchRange = () => {
+    let lo = 0, hi = 127;
+    while (midiHz(lo) < chimeLim.hzMin) { lo++; }
+    while (midiHz(hi) > chimeLim.hzMax) { hi--; }
+    return { lo, hi };
+  };
+
+  function starts(list) {
+    const out = [];
+    let t = 0;
+    for (const n of list) {
+      if (n.midi !== null) { out.push({ n, s: t }); }
+      t += +n.wait || 0;
+    }
+    return out;
+  }
+
+  function resequence(items) {
+    const lim = chimeLim, out = [];
+    const rests = gap => {
+      while (gap > 0) {
+        const r = Math.min(gap, lim.msMax);
+        const ms = (gap - r > 0 && gap - r < lim.restMin) ? r - lim.restMin : r;
+        out.push(restNote(ms));
+        gap -= ms;
+      }
+    };
+    items.sort((a, b) => a.s - b.s);
+    if (items.length && items[0].s >= lim.restMin) { rests(items[0].s); }
+    items.forEach((it, i) => {
+      const n = it.n;
+      if (i === items.length - 1) { n.wait = n.ms; out.push(n); return; }
+      let gap = items[i + 1].s - it.s;
+      n.wait = Math.min(gap, lim.msMax);
+      gap -= n.wait;
+      if (gap > 0 && gap < lim.restMin) { n.wait -= lim.restMin - gap; gap = lim.restMin; }
+      out.push(n);
+      rests(gap);
+    });
+    return out;
+  }
+
+  /* Put a changed set of starts back into the chime being edited. */
+  function commit(items) {
+    const list = cur().edit;
+    list.splice(0, list.length, ...resequence(items));
+  }
+
+  function pushUndo() {
+    const u = undo[chimeCur] = undo[chimeCur] || [];
+    u.push(copyNotes(cur().edit));
+    if (u.length > 50) { u.shift(); }
+  }
+
+  /* Notes that share a haptic while both sound, a vibration's buzz included:
+     one of each pair gets cut off. */
+  function clashes(items) {
+    const spans = [];
+    for (const { n, s } of items) {
+      spans.push({ n, h: n.ch, s, e: s + n.ms });
+      if (n.vib) { spans.push({ n, h: vibHaptic(n.ch), s, e: s + n.ms }); }
+    }
+    const bad = new Set();
+    spans.forEach((a, i) => spans.slice(i + 1).forEach(b => {
+      if (a.n !== b.n && a.h === b.h && a.s < b.e && b.s < a.e) { bad.add(a.n); bad.add(b.n); }
+    }));
+    return bad;
+  }
+
+  /* Fitted to the notes: their whole length, and their pitches with room
+     around them, two octaves at least. */
+  function resetView() {
+    const { lo, hi } = pitchRange();
+    const ms = cur().edit.filter(n => n.midi !== null).flatMap(n => [n.midi, n.to === null ? n.midi : n.to]);
+    const low = ms.length ? Math.min(...ms) : 69, high = ms.length ? Math.max(...ms) : 69;
+    const rows = Math.min(hi - lo + 1, Math.max(24, high - low + 9));
+    view = { t0: 0, span: Math.max(1000, Math.round(chimeLength(cur().edit) * 1.15)),
+             top: 0, rows };
+    view.top = clampTop(Math.ceil((high + low) / 2 + rows / 2));
+  }
+  /* Keep the pitch window inside the haptics' range. */
+  function clampTop(top) {
+    const { lo, hi } = pitchRange();
+    return Math.max(lo - 1 + view.rows, Math.min(hi, top));
+  }
+
+  function graphSvg() {
+    let svg = $('#chime-roll svg');
+    if (!svg) {
+      svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('tabindex', '0');
+      svg.setAttribute('aria-label', 'The chime: pitch up, time across');
+      $('#chime-roll').appendChild(svg);
+      svg.addEventListener('pointerdown', graphDown);
+      svg.addEventListener('wheel', graphWheel, { passive: false });
+      svg.addEventListener('keydown', graphKey);
+      svg.addEventListener('contextmenu', graphMenu);
+    }
+    return svg;
+  }
+
+  function geometry(svg) {
+    const { lo, hi } = pitchRange();
+    const W = Math.max(400, Math.round(svg.getBoundingClientRect().width || 800));
+    const H = PLOT_H + AXIS;
+    const row = PLOT_H / view.rows;
+    const x = t => GUTTER + (t - view.t0) / view.span * (W - GUTTER - 6);
+    const tAt = px => view.t0 + (px - GUTTER) / (W - GUTTER - 6) * view.span;
+    const y = m => (view.top - m) * row;	/* the top of a pitch's row */
+    const pAt = py => view.top - py / row;	/* the pitch at a height, unrounded */
+    const mAt = py => Math.max(lo, Math.min(hi, Math.ceil(pAt(py))));
+    return { lo, hi, W, H, row, x, tAt, y, pAt, mAt };
+  }
+
+  /* Pointer moves come faster than frames: draw once per frame. */
+  function drawRoll() {
+    if (rollQueued) { return; }
+    rollQueued = true;
+    requestAnimationFrame(() => { rollQueued = false; drawRollNow(); });
+  }
+  function drawRollNow() {
+    if (!chimeLim || !cur()) { return; }
+    const svg = graphSvg();
+    const g = geometry(svg);
+    const ns = 'http://www.w3.org/2000/svg';
+    const el = (tag, attrs, parent) => {
+      const e = document.createElementNS(ns, tag);
+      for (const k in attrs) { e.setAttribute(k, attrs[k]); }
+      (parent || svg).appendChild(e);
+      return e;
+    };
+    svg.setAttribute('viewBox', '0 0 ' + g.W + ' ' + g.H);
+    svg.setAttribute('height', g.H);
+    svg.innerHTML = '';
+
+    /* Black-key rows shaded, a line at every C, and names at the C's, or at
+       every row once zoomed in far enough to read them. */
+    const ROW = g.row;
+    const first = Math.max(g.lo, Math.floor(view.top - view.rows));
+    const last = Math.min(g.hi, Math.ceil(view.top));
+    for (let m = first; m <= last; m++) {
+      const top = Math.max(0, g.y(m)), bottom = Math.min(PLOT_H, g.y(m) + ROW);
+      if (bottom <= top) { continue; }
+      if ([1, 3, 6, 8, 10].includes(m % 12)) {
+        el('rect', { class: 'kb', x: GUTTER, y: top, width: g.W - GUTTER, height: bottom - top });
+      }
+      if (m % 12 === 0 && g.y(m) + ROW <= PLOT_H) {
+        el('line', { class: 'cline', x1: GUTTER, x2: g.W, y1: g.y(m) + ROW, y2: g.y(m) + ROW });
+      }
+      if ((m % 12 === 0 || ROW >= 12) && g.y(m) >= 0 && g.y(m) + ROW <= PLOT_H) {
+        el('text', { class: 'lbl', x: 2, y: g.y(m) + Math.min(ROW, ROW / 2 + 4) }).textContent = noteName(m);
+      }
+    }
+    /* Time along the bottom, about eight ticks across whatever is in view. */
+    const step = [10, 20, 50, 100, 200, 250, 500, 1000, 2000].find(s => view.span / s <= 9) || 5000;
+    for (let t = Math.ceil(view.t0 / step) * step; t <= view.t0 + view.span; t += step) {
+      el('line', { class: 'tick', x1: g.x(t), x2: g.x(t), y1: 0, y2: g.H - AXIS });
+      el('text', { class: 'lbl', x: g.x(t), y: g.H - 4, 'text-anchor': 'middle' })
+        .textContent = (t / 1000) + ' s';
+    }
+
+    const items = starts(cur().edit);
+    const bad = clashes(items);
+    const clip = el('clipPath', { id: 'graph-clip' }, el('defs', {}));
+    el('rect', { x: GUTTER, y: 0, width: g.W - GUTTER, height: g.H - AXIS }, clip);
+    const notes = el('g', { 'clip-path': 'url(#graph-clip)' });
+    const twins = {};	/* the same note on several haptics, nudged apart to show each */
+    for (const { n, s } of items) {
+      const i = cur().edit.indexOf(n);
+      const key = [s, n.ms, n.midi, n.to].join('/');
+      const nudge = (twins[key] = (twins[key] === undefined ? 0 : twins[key] + 3));
+      const x0 = g.x(s), x1 = Math.max(x0 + 3, g.x(s + n.ms));
+      const ya = g.y(n.midi) + nudge, yb = g.y(n.to === null ? n.midi : n.to) + nudge;
+      const grp = el('g', { class: 'ng' + (n === graphSel ? ' sel' : '') +
+                                   (bad.has(n) ? ' clash' : '') + (n.vib ? ' vib' : ''),
+                            'data-i': i }, notes);
+      el('polygon', { points: [x0, ya, x1, yb, x1, yb + ROW, x0, ya + ROW].join(' '),
+                      fill: hapticColor(n.ch), 'data-grab': 'move' }, grp);
+      if (x1 - x0 > 40) {
+        el('text', { x: x0 + 8, y: ya + ROW / 2 + 3 }, grp).textContent =
+          noteName(n.midi) + (n.to !== null ? '→' + noteName(n.to) : '');
+      }
+      /* A dot at each end. Too short a bar keeps only the end's, so there is
+         still bar to grab and move. */
+      if (x1 - x0 >= 16) {
+        el('circle', { class: 'dot', cx: x0, cy: ya + ROW / 2, r: 4.5, 'data-grab': 'start' }, grp);
+      }
+      el('circle', { class: 'dot', cx: x1, cy: yb + ROW / 2, r: 4.5, 'data-grab': 'end' }, grp);
+      el('title', {}, grp).textContent = (i + 1) + '. ' + noteName(n.midi) +
+        (n.to !== null ? ' to ' + noteName(n.to) : '') + ', ' + n.ms + ' ms, ' +
+        channelLabel(n.ch).toLowerCase() + (n.str ? ', ' + (n.str > 0 ? '+' : '') + n.str + ' dB' : '') +
+        (n.lfo && n.depth ? ', LFO ' + n.lfo + ' Hz' : '') +
+        (n.vib ? ', vibrates ' + VIB_LABELS[n.vib].toLowerCase() : '') +
+        (bad.has(n) ? '. Shares its haptic with another note at the same time' : '');
+    }
+  }
+  window.addEventListener('resize', () => { if (chimeLim && cur()) { drawRoll(); } });
+
+  /* The haptic buttons: the colors' key, and which haptic a new note uses. */
+  function drawHaptics() {
+    const box = $('#chime-haptics');
+    if (newHaptic === null || !chimeLim.channels.includes(newHaptic)) { newHaptic = defaultChannel(); }
+    const live = box.querySelector('.live input');
+    const wasLive = live ? live.checked : true;
+    box.innerHTML = '';
+    for (const h of chimeLim.channels) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', h === newHaptic);
+      b.title = 'New notes play on the ' + channelLabel(h).toLowerCase();
+      b.innerHTML = '<span class="sw" style="background:' + hapticColor(h) + '"></span>' +
+                    channelLabel(h);
+      b.onclick = () => { newHaptic = h; drawHaptics(); };
+      box.appendChild(b);
+    }
+    const lab = document.createElement('label');
+    lab.className = 'live';
+    lab.title = 'Plays a note on the controller as you drag it';
+    lab.innerHTML = '<input type="checkbox"' + (wasLive ? ' checked' : '') + '> Play while dragging';
+    box.appendChild(lab);
+  }
+
+  /*
+   * Hearing a note while it is dragged: each new pitch goes to the controller as
+   * a short test. One at a time, since the puck plays one chime at once; a
+   * pitch that arrives while one is out replaces any waiting, so a fast drag
+   * plays where it is rather than every row it crossed.
+   */
+  let auditionOut = false, auditionNext = null;
+  function audition(n) {
+    const live = $('#chime-haptics .live input');
+    if (!writer || !live || !live.checked) { return; }
+    if (auditionOut) { auditionNext = n; return; }
+    auditionOut = true;
+    const ms = Math.min(n.ms, 250);
+    const args = noteArg({ ...n, ms, wait: ms, lfo: 0, depth: 0, vib: 0 });
+    send('chime ' + chimeCur + ' test ' + args).catch(() => {}).finally(() => {
+      auditionOut = false;
+      if (auditionNext) { const next = auditionNext; auditionNext = null; audition(next); }
+    });
+  }
+
+  const snapT = (t, e) => e.altKey ? Math.round(t) : Math.round(t / SNAP) * SNAP;
+
+  function graphDown(e) {
+    closeMenu();
+    if (e.button !== 0) { return; }
+    const svg = graphSvg();
+    svg.focus();
+    const g = geometry(svg);
+    const rect = svg.getBoundingClientRect();
+    const scale = g.W / rect.width;
+    const part = e.target.dataset.grab;
+    const grp = e.target.closest('.ng');
+    if (!grp || !part) {
+      /* The background: dragging pans, and a click without a drag is handled
+         when the button comes up, in backgroundClick(). */
+      drag = { part: 'pan', scale, x0: e.clientX, y0: e.clientY, t0: view.t0, top: view.top,
+               msPerPx: view.span / (g.W - GUTTER - 6), row: g.row, moved: false, down: e };
+      svg.classList.add('panning');
+      svg.setPointerCapture(e.pointerId);
+      svg.addEventListener('pointermove', graphMove);
+      svg.addEventListener('pointerup', graphUp, { once: true });
+      e.preventDefault();
+      return;
+    }
+    lastEmptyClick = null;
+    const items = starts(cur().edit);
+    const n = cur().edit[+grp.dataset.i];
+    const it = items.find(it => it.n === n);
+    graphSel = n;
+    chimeSel = cur().edit.indexOf(n);
+    pushUndo();
+    drag = { part, n, it, items, scale, x0: e.clientX, y0: e.clientY,
+             s: it.s, midi: n.midi, ms: n.ms, to: n.to, lfo: n.lfo, depth: n.depth, moved: false,
+             heard: n.midi + '/' + n.to, msPerPx: view.span / (g.W - GUTTER - 6), row: g.row };
+    svg.setPointerCapture(e.pointerId);
+    svg.addEventListener('pointermove', graphMove);
+    svg.addEventListener('pointerup', graphUp, { once: true });
+    audition(n);
+    drawRoll();
+    e.preventDefault();
+  }
+
+  function graphMove(e) {
+    if (!drag) { return; }
+    const { lo, hi } = pitchRange();
+    const d = drag, n = d.n;
+    if (d.part === 'pan') {
+      if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 4) { return; }
+      d.moved = true;
+      view.t0 = Math.max(0, d.t0 - (e.clientX - d.x0) * d.scale * d.msPerPx);
+      view.top = clampTop(d.top + (e.clientY - d.y0) * d.scale / d.row);
+      drawRoll();
+      return;
+    }
+    const dt = (e.clientX - d.x0) * d.scale * d.msPerPx;
+    const dm = -Math.round((e.clientY - d.y0) * d.scale / d.row);
+    const clampM = m => Math.max(lo, Math.min(hi, m));
+    if (d.part === 'move') {
+      d.it.s = Math.max(0, snapT(d.s + dt, e));
+      const m = clampM(d.midi + dm), shift = m - d.midi;
+      n.midi = m;
+      if (d.to !== null) { n.to = clampM(d.to + shift); }
+    } else {
+      /* An end's pitch moves only once the drag is most of a row up or down,
+         so dragging sideways to change the time does not tilt the note. */
+      const rows = (e.clientY - d.y0) * d.scale / d.row;
+      const em = Math.abs(rows) < 0.8 ? 0 : -Math.round(rows);
+      const endPitch = d.to === null ? d.midi : d.to;
+      if (d.part === 'start') {
+        /* The start moves; the end stays where it is, in time and pitch. */
+        const end = d.s + d.ms;
+        const s = Math.min(end - chimeLim.msMin,
+                           Math.max(0, end - chimeLim.msMax, snapT(d.s + dt, e)));
+        d.it.s = s;
+        n.ms = end - s;
+        n.midi = clampM(d.midi + em);
+        n.to = endPitch === n.midi ? null : endPitch;
+      } else {
+        n.ms = Math.max(chimeLim.msMin, Math.min(chimeLim.msMax, snapT(d.ms + dt, e)));
+        const to = clampM(endPitch + em);
+        n.to = to === n.midi ? null : to;
+      }
+      /* A slide has no LFO: set it aside while there is one, back when flat. */
+      n.lfo = n.to === null ? d.lfo : 0;
+      n.depth = n.to === null ? d.depth : 0;
+    }
+    d.moved = true;
+    commit(d.items);
+    chimeSel = cur().edit.indexOf(n);
+    if (n.midi + '/' + n.to !== d.heard) {
+      d.heard = n.midi + '/' + n.to;
+      audition(n);
+    }
+    chimeInfo();
+  }
+
+  function graphUp() {
+    const svg = graphSvg();
+    svg.removeEventListener('pointermove', graphMove);
+    svg.classList.remove('panning');
+    const d = drag;
+    drag = null;
+    if (d && d.part === 'pan') {
+      if (!d.moved) { backgroundClick(d.down); }
+      return;
+    }
+    if (d && !d.moved) { undo[chimeCur].pop(); }
+    renderChime();
+  }
+
+  /* A click on the background deselects; two close together add a note. */
+  function backgroundClick(e) {
+    const last = lastEmptyClick;
+    lastEmptyClick = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+    if (last && e.timeStamp - last.t < 400 &&
+        Math.abs(e.clientX - last.x) < 6 && Math.abs(e.clientY - last.y) < 6) {
+      lastEmptyClick = null;
+      graphAdd(e);
+      return;
+    }
+    graphSel = null;
+    chimeSel = -1;
+    drawRoll();
+  }
+
+  function graphAdd(e) {
+    const svg = graphSvg();
+    const g = geometry(svg);
+    const rect = svg.getBoundingClientRect();
+    const px = (e.clientX - rect.left) * g.W / rect.width;
+    const py = (e.clientY - rect.top) * g.W / rect.width;
+    if (px < GUTTER || py > g.H - AXIS) { return; }
+    const items = starts(cur().edit);
+    const n = newNote(g.mAt(py), 200, newHaptic);
+    items.push({ n, s: Math.max(0, snapT(g.tAt(px), e)) });
+    const next = resequence(items.map(it => ({ ...it })));
+    if (next.length > chimeLim.maxNotes) {
+      setStatus('A chime holds ' + chimeLim.maxNotes + ' notes and rests', 'bad');
+      return;
+    }
+    pushUndo();
+    commit(items);
+    graphSel = n;
+    chimeSel = cur().edit.indexOf(n);
+    audition(n);
+    renderChime();
+  }
+
+  function graphWheel(e) {
+    e.preventDefault();
+    const svg = graphSvg();
+    const g = geometry(svg);
+    const rect = svg.getBoundingClientRect();
+    const k = e.deltaY > 0 ? 1.2 : 1 / 1.2;
+    const px = (e.clientX - rect.left) * g.W / rect.width;
+    const py = (e.clientY - rect.top) * g.W / rect.width;
+    const at = g.tAt(px), pitch = g.pAt(py);
+    const span = Math.max(100, Math.min(10000, view.span * k));
+    const rows = Math.max(MIN_ROWS, Math.min(g.hi - g.lo + 1, view.rows * k));
+    view.t0 = Math.max(0, at - (at - view.t0) * span / view.span);
+    view.top = pitch + (view.top - pitch) * rows / view.rows;
+    view.span = span;
+    view.rows = rows;
+    view.top = clampTop(view.top);
+    drawRoll();
+  }
+
+  function graphKey(e) {
+    const n = graphSel;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      const u = undo[chimeCur];
+      if (u && u.length) {
+        cur().edit = u.pop();
+        graphSel = null;
+        chimeSel = -1;
+        renderChime();
+      }
+      e.preventDefault();
+      return;
+    }
+    if (e.key === ' ') { $('#chime-preview').click(); e.preventDefault(); return; }
+    if (e.key === 'Escape') { closeMenu(); graphSel = null; chimeSel = -1; drawRoll(); return; }
+    if (!n) { return; }
+    const items = starts(cur().edit);
+    const it = items.find(it => it.n === n);
+    const { lo, hi } = pitchRange();
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (items.length < 2) { return; }
+      closeMenu();
+      pushUndo();
+      commit(items.filter(x => x !== it));
+      graphSel = null;
+      chimeSel = -1;
+      renderChime();
+      e.preventDefault();
+      return;
+    }
+    const dm = { ArrowUp: 1, ArrowDown: -1 }[e.key] || 0;
+    const dt = ({ ArrowRight: 1, ArrowLeft: -1 }[e.key] || 0) * (e.shiftKey ? 100 : SNAP);
+    if (!dm && !dt) { return; }
+    pushUndo();
+    if (dm && n.midi + dm >= lo && n.midi + dm <= hi &&
+        (n.to === null || (n.to + dm >= lo && n.to + dm <= hi))) {
+      n.midi += dm;
+      if (n.to !== null) { n.to += dm; }
+      audition(n);
+    }
+    it.s = Math.max(0, it.s + dt);
+    commit(items);
+    chimeSel = cur().edit.indexOf(n);
+    renderChime();
+    graphSvg().focus();
+    e.preventDefault();
+  }
+
+  /* Right-click: what a drag cannot show, for one note. */
+  function closeMenu() {
+    const m = $('.ctxmenu');
+    if (m) { m.remove(); }
+  }
+  document.addEventListener('pointerdown', e => {
+    if (!e.target.closest('.ctxmenu')) { closeMenu(); }
+  });
+
+  function graphMenu(e) {
+    const grp = e.target.closest('.ng');
+    e.preventDefault();
+    closeMenu();
+    if (!grp) { return; }
+    const n = cur().edit[+grp.dataset.i];
+    graphSel = n;
+    chimeSel = +grp.dataset.i;
+    drawRoll();
+
+    const menu = document.createElement('div');
+    menu.className = 'ctxmenu';
+    const field = (label, ctl) => {
+      const l = document.createElement('label');
+      l.textContent = label;
+      menu.append(l, ctl);
+    };
+    const change = (ctl, apply) => {
+      ctl.onchange = () => { pushUndo(); apply(); renderChime(); };
+    };
+    const number = (value, min, max, step) => {
+      const f = document.createElement('input');
+      Object.assign(f, { type: 'number', value, min, max, step });
+      return f;
+    };
+
+    const hap = selectOf(chimeLim.channels.map(h => [h, channelLabel(h)]), n.ch);
+    change(hap, () => { n.ch = +hap.value; });
+    field('Haptic', hap);
+    if (chimeLim.vibMax) {
+      const vib = selectOf(VIB_LABELS.slice(0, chimeLim.vibMax + 1).map((t, v) => [v, t]), n.vib);
+      change(vib, () => { n.vib = +vib.value; });
+      field('Vibrate', vib);
+    }
+    if (chimeLim.strMax) {
+      const str = number(n.str, chimeLim.strMin, chimeLim.strMax, 1);
+      change(str, () => { n.str = Math.max(chimeLim.strMin, Math.min(chimeLim.strMax, +str.value)); });
+      field('Strength, dB', str);
+    }
+    if (chimeLim.lfoMax) {
+      const lfo = number(n.lfo, 0, chimeLim.lfoMax, 1);
+      change(lfo, () => { n.lfo = +lfo.value; });
+      field('LFO, Hz', lfo);
+      const depth = number(n.depth, 0, chimeLim.depthMax, 5);
+      change(depth, () => { n.depth = +depth.value; });
+      field('LFO depth', depth);
+    }
+    const row = document.createElement('div');
+    row.className = 'row2';
+    if (n.to !== null) {
+      row.appendChild(chimeButton('No slide', 'Hold one pitch', false, () => {
+        pushUndo(); n.to = null; closeMenu(); renderChime();
+      }));
+    }
+    row.appendChild(chimeButton('Delete', 'Remove this note', cur().edit.filter(x => x.midi !== null).length < 2, () => {
+      pushUndo();
+      commit(starts(cur().edit).filter(it => it.n !== n));
+      graphSel = null;
+      chimeSel = -1;
+      closeMenu();
+      renderChime();
+    }));
+    menu.appendChild(row);
+    document.body.appendChild(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.min(e.clientX, innerWidth - r.width - 8) + 'px';
+    menu.style.top = Math.min(e.clientY, innerHeight - r.height - 8) + 'px';
+  }
+
+  function renderChime() {
+    if (!chimeLim || !cur()) { return; }
+    const list = cur().edit;
+    const table = $('#chime-notes');
+    /* Every row's pitch pickers are copies of one. */
+    const { lo, hi } = pitchRange();
+    const pitches = [];
+    for (let m = lo; m <= hi; m++) { pitches.push([m, noteName(m)]); }
+    const pitchSel = selectOf(pitches);
+    const slideSel = selectOf([['', 'None'], ...pitches]);
+    if (chimeSel >= list.length) { chimeSel = -1; }
+    table.classList.toggle('show-adv', $('#chime-adv').checked);
+
+    const tip = {
+      ms: 'How long it sounds',
+      wait: 'When the next note starts, counted from the start of this one. ' +
+            '0 starts them together, a chord on different haptics',
+      lfo: 'Pulses the note. A few Hz wobbles it; 100 Hz and up adds pitches ' +
+           'around it. 0 is a plain tone',
+      depth: 'How strong the LFO is, 0 to ' + chimeLim.depthMax,
+      vib: 'A low buzz on the other rumble for as long as the note sounds. ' +
+           'Rough pulses it, more like a motor',
+      to: 'Slides from the note to this one over its length, quickly near the ' +
+          'top. A slide has no LFO',
+      str: 'Louder or softer than the chime volume, in dB, never past medium. ' +
+           'Low notes knock and tick when strong',
+    };
+    table.innerHTML = '<thead><tr><th></th><th>Note</th><th>Haptic</th>' +
+      '<th title="' + tip.ms + '">Length, ms</th>' +
+      (chimeLim.vibMax ? '<th title="' + tip.vib + '">Vibrate</th>' : '') +
+      '<th class="adv" title="' + tip.wait + '">Next in, ms</th>' +
+      (chimeLim.strMax ? '<th class="adv" title="' + tip.to + '">Slide to</th>' +
+                         '<th class="adv" title="' + tip.str + '">Strength, dB</th>' : '') +
+      (chimeLim.lfoMax ? '<th class="adv" title="' + tip.lfo + '">LFO, Hz</th>' +
+                         '<th class="adv" title="' + tip.depth + '">Depth</th>' : '') +
+      '<th></th><th></th></tr></thead>';
+    const body = document.createElement('tbody');
+    table.appendChild(body);
+
+    list.forEach((n, i) => {
+      const row = document.createElement('tr');
+      row.dataset.i = i;
+      if (i === chimeSel) { row.classList.add('sel'); }
+      row.addEventListener('focusin', () => selectNote(i));
+      const cell = (cls) => {
+        const td = document.createElement('td');
+        if (cls) { td.className = cls; }
+        row.appendChild(td);
+        return td;
+      };
+      const field = (td, value, min, max, step, title, onset) => {
+        const f = document.createElement('input');
+        f.type = 'number';
+        f.min = min;
+        f.max = max;
+        f.step = step;
+        f.value = value;
+        f.title = title;
+        f.oninput = () => { onset(+f.value); chimeInfo(); };
+        td.appendChild(f);
+        return f;
+      };
+
+      cell('idx').textContent = i + 1;
+
+      const hz = document.createElement('td');
+      hz.className = 'hz';
+      const pick = n.midi === null ? selectOf([['', 'Rest']]) : pitchSel.cloneNode(true);
+      if (n.midi === null) {
+        pick.disabled = true;
+      } else {
+        pick.value = n.midi;
+        hz.textContent = midiHz(n.midi) + ' Hz';
+        pick.onchange = () => {
+          n.midi = +pick.value;
+          hz.textContent = midiHz(n.midi) + ' Hz';
+          chimeInfo();
+        };
+      }
+      cell().appendChild(pick);
+
+      /* The haptic a note plays on. A rest has none. */
+      const chanTd = cell();
+      if (n.midi !== null) {
+        const chan = selectOf(chimeLim.channels.map(h => [h, channelLabel(h)]), n.ch);
+        chan.className = 'chan';
+        chan.onchange = () => { n.ch = +chan.value; chimeInfo(); };
+        chanTd.appendChild(chan);
+      }
+
+      /* A rest's wait is its length. A note's wait follows its length until
+         it is set apart, so an ordinary melody never needs it. */
+      let wait = null;
+      field(cell(), n.ms, n.midi === null ? chimeLim.restMin : chimeLim.msMin,
+            chimeLim.msMax, 10, tip.ms, v => {
+        if (n.midi === null || n.wait === n.ms) {
+          n.wait = v;
+          if (wait) { wait.value = v; }
+        }
+        n.ms = v;
+      });
+      const vibTd = chimeLim.vibMax ? cell() : null;
+      if (vibTd && n.midi !== null) {
+        const vib = selectOf(VIB_LABELS.slice(0, chimeLim.vibMax + 1).map((t, v) => [v, t]), n.vib);
+        vib.title = tip.vib;
+        vib.onchange = () => { n.vib = +vib.value; chimeInfo(); };
+        vibTd.appendChild(vib);
+      }
+      const waitTd = cell('adv');
+      const toTd = chimeLim.strMax ? cell('adv') : null;
+      const strTd = chimeLim.strMax ? cell('adv') : null;
+      const lfoTd = chimeLim.lfoMax ? cell('adv') : null;
+      const depthTd = chimeLim.lfoMax ? cell('adv') : null;
+      if (n.midi !== null) {
+        wait = field(waitTd, n.wait, 0, chimeLim.msMax, 10, tip.wait, v => { n.wait = v; });
+        if (toTd) {
+          const to = slideSel.cloneNode(true);
+          to.title = tip.to;
+          to.value = n.to === null ? '' : n.to;
+          to.onchange = () => { n.to = to.value === '' ? null : +to.value; chimeInfo(); };
+          toTd.appendChild(to);
+          field(strTd, n.str, chimeLim.strMin, chimeLim.strMax, 1, tip.str, v => { n.str = v; });
+        }
+        if (lfoTd) {
+          field(lfoTd, n.lfo, 0, chimeLim.lfoMax, 1, tip.lfo, v => { n.lfo = v; });
+          field(depthTd, n.depth, 0, chimeLim.depthMax, 5, tip.depth, v => { n.depth = v; });
+        }
+      }
+      row.appendChild(hz);
+
+      const move = (to) => {
+        list.splice(to, 0, list.splice(i, 1)[0]);
+        chimeSel = to;
+        renderChime();
+      };
+      const btns = cell();
+      btns.appendChild(chimeButton('↑', 'Move earlier', i === 0, () => move(i - 1)));
+      btns.appendChild(chimeButton('↓', 'Move later', i === list.length - 1,
+                                   () => move(i + 1)));
+      btns.appendChild(chimeButton('✕', 'Remove', list.length === 1, () => {
+        list.splice(i, 1);
+        chimeSel = -1;
+        renderChime();
+      }));
+
+      body.appendChild(row);
+    });
+    chimeInfo();
+  }
+
+  async function chimeCommand(cmd, okText) {
+    if (!writer) { return null; }
+    try {
+      const r = await send(cmd);
+      if (r.error) { setStatus(r.error, 'bad'); return null; }
+      setStatus(okText, 'ok');
+      return r;
+    } catch (e) {
+      setStatus(String(e.message || e), 'bad');
+      return null;
+    }
+  }
+
+  $('#chime-pick').onchange = () => {
+    chimeCur = $('#chime-pick').value;
+    showChime();
+  };
+  $('#chime-add').onclick = () => {
+    if (!cur()) { return; }
+    const list = cur().edit;
+    const last = [...list].reverse().find(n => n.midi !== null);
+    list.push(newNote(last ? last.midi : 69, 90, defaultChannel()));
+    renderChime();
+  };
+  $('#chime-rest').onclick = () => {
+    if (!cur()) { return; }
+    cur().edit.push(restNote(Math.max(chimeLim.restMin, 100)));
+    renderChime();
+  };
+  $('#chime-preview').onclick = () => {
+    if (!cur()) { return; }
+    chimeCommand('chime ' + chimeCur + ' test ' + chimeArgs(),
+                 'Playing on the controller');
+  };
+  $('#chime-save').onclick = async () => {
+    if (!cur()) { return; }
+    const name = chimeCur;
+    const r = await chimeCommand('chime ' + name + ' set ' + chimeArgs(),
+                                 'Saved the ' + chimeLabel(name) + ' chime');
+    if (r) { chimeFrom(name, r); }
+  };
+  $('#chime-revert').onclick = () => {
+    if (!cur()) { return; }
+    cur().edit = copyNotes(cur().saved);
+    showChime();
+  };
+  /* --- MIDI import ---------------------------------------------------------
+   *
+   * Turns a MIDI file into unsaved notes for the editor. Each track and channel
+   * is a part on one haptic, or left out. A haptic plays one note at a time, so
+   * a chord keeps its top note and an overlapping note is cut short.
+   */
+  let midiParts = null;
+  const MIDI_LFO_HZ = 6;
+
+  function parseMidi(buf) {
+    const d = new DataView(buf);
+    const tag = o => String.fromCharCode(...new Uint8Array(buf, o, 4));
+    if (buf.byteLength < 14 || tag(0) !== 'MThd') { throw new Error('not a MIDI file'); }
+    const tracks = d.getUint16(10), div = d.getUint16(12);
+    if (div & 0x8000) { throw new Error('this MIDI file counts time in SMPTE frames, which is not supported'); }
+
+    const tempos = [], events = [], mods = [], names = {};
+    let p = 8 + d.getUint32(4);
+    for (let t = 0; t < tracks && p + 8 <= buf.byteLength; t++) {
+      if (tag(p) !== 'MTrk') { throw new Error('track ' + (t + 1) + ' is damaged'); }
+      let q = p + 8, tick = 0, status = 0;
+      const end = Math.min(p + 8 + d.getUint32(p + 4), buf.byteLength);
+      p = end;
+      const vlq = () => {
+        let v = 0, b;
+        do { b = d.getUint8(q++); v = v * 128 + (b & 0x7f); } while (b & 0x80 && q < end);
+        return v;
+      };
+      while (q < end) {
+        tick += vlq();
+        if (d.getUint8(q) & 0x80) { status = d.getUint8(q++); }
+        if (status === 0xFF) {
+          const type = d.getUint8(q++), len = vlq();
+          if (type === 0x51 && len === 3) {
+            tempos.push({ tick, us: (d.getUint8(q) << 16) | (d.getUint8(q + 1) << 8) | d.getUint8(q + 2) });
+          } else if (type === 0x03 && len) {
+            names[t] = new TextDecoder().decode(new Uint8Array(buf, q, len)).trim();
+          }
+          q += len;
+          status = 0;
+        } else if (status === 0xF0 || status === 0xF7) {
+          q += vlq();
+          status = 0;
+        } else if (!status) {
+          throw new Error('track ' + (t + 1) + ' is damaged');
+        } else {
+          const hi = status & 0xF0, ch = status & 0x0F;
+          if (hi === 0x80 || hi === 0x90) {
+            const key = d.getUint8(q), vel = d.getUint8(q + 1);
+            events.push({ tick, on: hi === 0x90 && vel > 0, ch, key, track: t });
+          } else if (hi === 0xB0 && d.getUint8(q) === 1) {
+            mods.push({ tick, track: t, ch, v: d.getUint8(q + 1) });
+          }
+          q += (hi === 0xC0 || hi === 0xD0) ? 1 : 2;
+        }
+      }
+    }
+
+    /* Ticks to ms through the tempo changes, 120 bpm until the first. */
+    tempos.sort((a, b) => a.tick - b.tick);
+    const toMs = tick => {
+      let ms = 0, at = 0, us = 500000;
+      for (const t of tempos) {
+        if (t.tick >= tick) { break; }
+        ms += (t.tick - at) * us / div / 1000;
+        at = t.tick;
+        us = t.us;
+      }
+      return ms + (tick - at) * us / div / 1000;
+    };
+
+    /* The most the mod wheel is up while a note sounds, 0 to 127: where it
+       stands at the start, or higher if it rises before the end. Vibrato is
+       often brought in after the attack. */
+    mods.sort((a, b) => a.tick - b.tick);
+    const modMax = (track, ch, on, off) => {
+      let v = 0;
+      for (const m of mods) {
+        if (m.tick >= off && m.tick > on) { break; }
+        if (m.track !== track || m.ch !== ch) { continue; }
+        v = m.tick <= on ? m.v : Math.max(v, m.v);
+      }
+      return v;
+    };
+
+    /* Pair each note-on with its note-off, by track, channel and key. */
+    events.sort((a, b) => a.tick - b.tick || a.on - b.on);
+    const open = {}, parts = {};
+    let last = 0;
+    for (const e of events) {
+      const k = e.track + '/' + e.ch + '/' + e.key;
+      last = Math.max(last, e.tick);
+      if (e.on) {
+        (open[k] = open[k] || []).push(e.tick);
+        continue;
+      }
+      const on = (open[k] || []).shift();
+      if (on === undefined) { continue; }
+      const pk = e.track + '/' + e.ch;
+      const part = parts[pk] = parts[pk] ||
+        { track: e.track, ch: e.ch, name: names[e.track] || '', notes: [] };
+      part.notes.push({ t0: toMs(on), t1: toMs(e.tick), midi: e.key,
+                        mod: modMax(e.track, e.ch, on, e.tick) });
+    }
+    for (const k in open) {
+      for (const on of open[k]) {
+        const [track, ch, key] = k.split('/').map(Number);
+        const pk = track + '/' + ch;
+        const part = parts[pk] = parts[pk] || { track, ch, name: names[track] || '', notes: [] };
+        part.notes.push({ t0: toMs(on), t1: toMs(last), midi: key,
+                          mod: modMax(track, ch, on, last) });
+      }
+    }
+    return Object.values(parts).filter(p => p.notes.length)
+      .sort((a, b) => a.track - b.track || a.ch - b.ch);
+  }
+
+  /*
+   * The parts, with the haptic picked for each, as the editor's notes. Returns
+   * { notes, report } with a line for everything that had to change to fit.
+   */
+  function midiToChime(parts, haptics, startMs, speed) {
+    const lim = chimeLim, report = [];
+    let chords = 0, moved = 0, cut = 0, stretched = 0;
+
+    let all = [];
+    parts.forEach((part, i) => {
+      if (haptics[i] < 0) { return; }
+      for (const n of part.notes) {
+        const t0 = n.t0 / speed - startMs, t1 = n.t1 / speed - startMs;
+        if (t1 > 0) { all.push({ t0: Math.max(0, t0), t1, midi: n.midi, ch: haptics[i], mod: n.mod || 0 }); }
+      }
+    });
+    if (!all.length) { return { notes: [], report: ['No notes to load: pick a haptic for at least one part, or start earlier'] }; }
+
+    /* A haptic plays one note at a time: the top of a chord, each note cut
+       where the next on its haptic starts. */
+    all.sort((a, b) => a.t0 - b.t0 || b.midi - a.midi);
+    const lastOn = {};
+    all = all.filter(n => {
+      const p = lastOn[n.ch];
+      if (p && Math.round(p.t0) === Math.round(n.t0)) { chords++; return false; }
+      if (p && p.t1 > n.t0) { p.t1 = n.t0; }
+      lastOn[n.ch] = n;
+      return true;
+    });
+
+    /* Into the haptics' range, an octave at a time. */
+    const { lo, hi } = pitchRange();
+    for (const n of all) {
+      const was = n.midi;
+      while (n.midi < lo) { n.midi += 12; }
+      while (n.midi > hi) { n.midi -= 12; }
+      if (n.midi !== was) { moved++; }
+    }
+
+    /* Times to whole ms and each note to the length limits, then as many
+       notes as fit, with rests where a gap is longer than one wait can be. */
+    const t0 = Math.round(all[0].t0);
+    if (t0 > 0) { report.push('The first note started ' + (t0 / 1000).toFixed(2) + ' s in: the chime starts on it'); }
+    const items = [];
+    let notes = [], dropped = 0;
+    for (let i = 0; i < all.length; i++) {
+      const n = all[i];
+      /* Both ends rounded, so a note cut where the next starts ends there. */
+      let ms = Math.round(n.t1) - Math.round(n.t0);
+      if (ms > lim.msMax) { ms = lim.msMax; cut++; }
+      if (ms < lim.msMin) { ms = lim.msMin; stretched++; }
+      /* The mod wheel is the LFO: a 6 Hz wobble, as deep as the wheel. */
+      const depth = Math.min(lim.depthMax || 0, Math.round(n.mod * 2));
+      items.push({ n: { ...newNote(n.midi, ms, n.ch), lfo: depth ? MIDI_LFO_HZ : 0, depth },
+                   s: Math.round(n.t0) - t0 });
+      const trial = resequence(items.slice());
+      if (trial.length > lim.maxNotes || chimeLength(trial) > lim.totalMax) {
+        dropped = all.length - i;
+        break;
+      }
+      notes = trial;
+    }
+    /* A trial that did not fit moved the last note's wait on. */
+    if (notes.length) {
+      const last = notes[notes.length - 1];
+      last.wait = last.ms;
+    }
+
+    if (dropped) {
+      report.push(dropped + ' note' + (dropped === 1 ? '' : 's') + ' left out at the end: a chime holds ' +
+                  lim.maxNotes + ' notes and rests and lasts at most ' + (lim.totalMax / 1000) + ' s');
+    }
+    if (chords) { report.push(chords + ' note' + (chords === 1 ? '' : 's') + ' of chords left out: a haptic plays one at a time, the top note was kept'); }
+    if (moved) { report.push(moved + ' note' + (moved === 1 ? '' : 's') + ' moved by octaves into ' + lim.hzMin + ' to ' + lim.hzMax + ' Hz'); }
+    if (cut) { report.push(cut + ' note' + (cut === 1 ? '' : 's') + ' cut to ' + lim.msMax + ' ms'); }
+    if (stretched) { report.push(stretched + ' note' + (stretched === 1 ? '' : 's') + ' lengthened to ' + lim.msMin + ' ms'); }
+    if (!notes.some(n => n.depth)) {
+      report.push('No LFO: the parts picked never move the mod wheel. Add one per note in the editor');
+    }
+    return { notes, report };
+  }
+
+  function showMidi(name, parts) {
+    midiParts = parts;
+    $('#midi-title').textContent = name;
+    $('#midi-report').innerHTML = '';
+    const box = $('#midi-parts');
+    box.innerHTML = '';
+    /* The first three melodic parts get a haptic each, the rest start left
+       out. Channel 10 is drums in General MIDI, which have no pitch. */
+    const order = [defaultChannel(), ...chimeLim.channels.filter(h => h !== defaultChannel() && h !== 3)];
+    let given = 0;
+    parts.forEach((part, i) => {
+      const lo = Math.min(...part.notes.map(n => n.midi));
+      const hi = Math.max(...part.notes.map(n => n.midi));
+      const row = document.createElement('div');
+      row.className = 'row';
+      const label = document.createElement('label');
+      label.textContent = part.name || ('Track ' + (part.track + 1));
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.textContent = 'Channel ' + (part.ch + 1) + (part.ch === 9 ? ' (drums)' : '') + ' · ' +
+        part.notes.length + ' notes · ' + noteName(lo) + ' to ' + noteName(hi);
+      label.appendChild(hint);
+      const sel = selectOf([[-1, 'Leave out'], ...chimeLim.channels.map(h => [h, channelLabel(h)])]);
+      sel.className = 'midi-haptic';
+      sel.value = (part.ch !== 9 && given < order.length) ? order[given++] : -1;
+      const ctl = document.createElement('div');
+      ctl.className = 'ctl';
+      ctl.appendChild(sel);
+      row.append(label, ctl);
+      box.appendChild(row);
+    });
+    $('#midi-box').classList.remove('hide');
+  }
+
+  $('#midi-pick').onclick = () => {
+    if (!chimeLim) { setStatus('Connect to the puck first', 'bad'); return; }
+    $('#midi-file').value = '';
+    $('#midi-file').click();
+  };
+  $('#midi-file').onchange = async () => {
+    const file = $('#midi-file').files[0];
+    if (!file) { return; }
+    try {
+      const parts = parseMidi(await file.arrayBuffer());
+      if (!parts.length) { throw new Error('the file has no notes'); }
+      showMidi(file.name, parts);
+    } catch (e) {
+      setStatus(file.name + ': ' + (e.message || e), 'bad');
+    }
+  };
+  $('#midi-use').onclick = () => {
+    if (!midiParts || !cur()) { return; }
+    const haptics = [...document.querySelectorAll('.midi-haptic')].map(s => +s.value);
+    const speed = Math.max(0.25, (+$('#midi-speed').value || 100) / 100);
+    const { notes, report } = midiToChime(midiParts, haptics,
+                                          Math.max(0, +$('#midi-start').value || 0) * 1000, speed);
+    const ul = $('#midi-report');
+    ul.innerHTML = '';
+    for (const line of report) {
+      const li = document.createElement('li');
+      li.textContent = line;
+      ul.appendChild(li);
+    }
+    if (!notes.length) { return; }
+    cur().edit = notes;
+    showChime();
+    setStatus('Loaded ' + notes.length + ' notes into the ' + chimeLabel(chimeCur) +
+              ' chime, not saved yet', 'ok');
+  };
+  $('#midi-cancel').onclick = () => {
+    $('#midi-box').classList.add('hide');
+    midiParts = null;
+  };
+
+  $('#chime-default').onclick = async () => {
+    if (!cur()) { return; }
+    const name = chimeCur;
+    if (!confirm('Replace the ' + chimeLabel(name) + ' chime with its default ' +
+                 'and save it?')) { return; }
+    const r = await chimeCommand('chime ' + name + ' defaults',
+                                 'Restored the ' + chimeLabel(name) + ' chime');
+    if (r) { chimeFrom(name, r); }
+  };
+
+  /*
+   * The color previews. Each shape names the color it shows (data-part), the
+   * Pro Controller's grips the body's, as the console paints them. The
+   * console draws its own icon, so these are a likeness.
+   */
+  function paintPad() {
+    for (const el of document.querySelectorAll('[data-part]')) {
+      const pick = document.querySelector(
+        '[data-color="' + el.dataset.part + '"]');
+      el.setAttribute('fill', pick && pick.value ? pick.value : '#000000');
+    }
+  }
+
+  /* Repaint while a picker is being dragged. Saving still waits for `change`,
+     so this does not write a setting per pixel. */
+  document.addEventListener('input', e => {
+    if (e.target && e.target.dataset && e.target.dataset.color) { paintPad(); }
+  });
+
+  /* --- status ------------------------------------------------------------ */
+
+  const dot = (on, text) =>
+    '<span class="dot ' + (on ? 'on' : 'off') + '"></span>' + text;
+
+  async function refreshStatus() {
+    let s;
+    try { s = await send('status'); }
+    catch (e) { return; }
+    if (s.error) { return; }
+
+    $('#f-mode').textContent = s.mode === 'pro'
+      ? 'Pro Controller (to a console)'
+      : 'Steam dongle (to a PC)';
+    /* The dongle lasts one boot, so from it this would only be Reboot. */
+    $('#btn-usbmode').textContent = 'Switch to dongle mode';
+    $('#btn-usbmode').classList.toggle('hide', s.mode !== 'pro');
+    /* The firmware offers the bootloader only as the dongle. */
+    $('[data-action=bootloader]').classList.toggle('hide', s.mode === 'pro');
+
+    if (s.controller) {
+      $('#f-controller').innerHTML =
+        dot(s.controller_live === '1',
+            s.controller + (s.controller_live === '1'
+              ? ' (connected)' : ' (paired, not in range)'));
+    } else {
+      $('#f-controller').innerHTML = dot(false, 'None paired');
+    }
+
+    $('#f-console').innerHTML = s.console_paired === '1'
+      ? dot(true, 'Registered')
+      : dot(false, 'Not registered, so waking will not work');
+
+    /* Each family keeps its own: the Switch 1 Pro Controller, and the
+       Pro Controller 2 with the Joy-Con pair. */
+    const cal1 = +s.motion_cal || 0, cal2 = +s.motion_cal_ns2 || 0;
+    $('#f-cal').innerHTML =
+      dot(cal1 > 0, 'Pro Controller: ' + (cal1 ? 'stored' : 'not calibrated')) +
+      '<br>' +
+      dot(cal2 > 0, 'Pro Controller 2 and Joy-Con pair: ' +
+                    (cal2 ? 'stored' : 'not calibrated'));
+  }
+
+  /* --- actions ------------------------------------------------------------
+   *
+   * Every action reboots the puck, which drops the serial port out from under
+   * us. Say so and disconnect deliberately, rather than leaving the page
+   * holding a dead handle.
+   */
+  async function doAction(what, confirmText) {
+    if (confirmText && !confirm(confirmText)) { return; }
+    try {
+      const r = await send('action ' + what, 2000);
+      if (r.error) { setStatus(r.error, 'bad'); return; }
+      setStatus(r.ok || 'done', 'ok');
+    } catch (e) {
+      /* A reboot arriving mid-reply is the expected case, not a failure. */
+    }
+    setTimeout(() => disconnect('Puck restarting, connect again'), 800);
+  }
+
+  /* --- connection --------------------------------------------------------- */
+
+  async function connect() {
+    try {
+      const picked = await navigator.serial.requestPort({});
+      /* The default 255-byte buffer can lose a chunk of a long reply. Kept
+         only once open, or a failed open would turn the next click into a
+         Disconnect. */
+      await picked.open({ baudRate: 115200, bufferSize: 65536 });
+      port = picked;
+      /* Without DTR asserted the puck ignores every byte, silently. */
+      await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+
+      /* A read error leaves a fresh port.readable, so reading carries on. */
+      const open = port;
+      (async () => {
+        const dec = new TextDecoder();
+        while (port === open && open.readable) {
+          reader = open.readable.getReader();
+          try {
+            for (;;) {
+              const r = await reader.read();
+              if (r.done) { break; }
+              feed(dec.decode(r.value, { stream: true }));
+            }
+          } catch (e) {
+          } finally {
+            reader.releaseLock();
+            reader = null;
+          }
+        }
+      })();
+
+      writer = port.writable.getWriter();
+      setStatus('Connected', 'ok');
+      $('#connect').textContent = 'Disconnect';
+      $('#reload').disabled = false;
+      $('#defaults').disabled = false;
+
+      /* Once more after a second: a puck that has just booted can miss the
+         first command. */
+      await describe().catch(async () => {
+        await new Promise(r => setTimeout(r, 1000));
+        await describe();
+      });
+      await load();
+      await loadChimes();
+      await refreshStatus();
+      poll = setInterval(() => { refreshStatus(); }, 4000);
+    } catch (e) {
+      setStatus(String(e.message || e), 'bad');
+    }
+  }
+
+  async function disconnect(msg) {
+    if (poll) { clearInterval(poll); poll = null; }
+    waiters = [];
+    buf = '';
+    const open = port;
+    port = null;
+    if (open) {
+      try { writer.releaseLock(); } catch (e) {}
+      try { if (reader) { await reader.cancel(); } } catch (e) {}
+      try { await open.close(); } catch (e) {}
+    }
+    writer = null;
+    $('#connect').textContent = 'Connect';
+    $('#reload').disabled = true;
+    $('#defaults').disabled = true;
+    $('#panel').classList.add('hide');
+    $('#empty').classList.remove('hide');
+    setStatus(msg || 'Not connected');
+  }
+
+  document.addEventListener('change', e => {
+    const el = e.target;
+    if (!el || !el.dataset || !writer) { return; }
+    if (el.dataset.key) { change(el); }
+    else if (el.dataset.color) { changeColor(el); }
+  });
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-action]');
+    if (!b || !writer) { return; }
+    const what = b.dataset.action;
+    const ask = {
+      pair: 'Reboot into pairing mode and register with a console?',
+      usbmode: 'Restart as the Steam dongle, until the next restart?',
+      reboot: 'Reboot the puck?',
+      bootloader: 'Restart into the bootloader to flash new firmware?\n\n' +
+                  'A drive called NICENANO appears. Copy the new .uf2 onto it. ' +
+                  'Pairings and settings are kept.',
+      factory: 'Erase everything the puck remembers?\n\nThe paired controller, the ' +
+               'registered console, all settings and the motion calibration. ' +
+               'You will have to pair again from scratch.',
+    }[what];
+    doAction(what, ask);
+  });
+
+  $('#connect').onclick = () => { port ? disconnect() : connect(); };
+
+  /* The debug log is the console's 'l' dump, shown as the puck printed it. */
+  $('#log-load').onclick = async () => {
+    if (!writer) { return; }
+    try {
+      const r = await send('log', 8000);
+      const text = r.raw.split(/\r?\n/).filter(l => l.trim()).join('\n');
+      $('#log').textContent = text || 'The puck sent an empty log.';
+      $('#log').classList.remove('hide');
+      $('#log-copy').disabled = !text;
+    } catch (e) {
+      setStatus(String(e.message || e), 'bad');
+    }
+  };
+  /* The gyro meter. $imu returns what arrived since the last one and
+     resets, so the page polls it and keeps the totals. */
+  let imuTimer = null, imu = null;
+  const imuShow = () => {
+    const s = imu.ms / 1000 || 1;
+    const per = imu.samples > 1 ? (imu.span / (imu.samples - 1)).toFixed(0) : '-';
+    $('#imu').textContent = [
+      'seconds        ' + s.toFixed(1),
+      'reports/s      ' + (imu.reports / s).toFixed(0),
+      'samples/s      ' + (imu.samples / s).toFixed(0),
+      'longest gap    ' + imu.gap + ' ms',
+      'clock/sample   ' + per,
+      'peak gyro X    ' + imu.peak[0],
+      'peak gyro Y    ' + imu.peak[1],
+      'peak gyro Z    ' + imu.peak[2],
+      'near 32767     ' + imu.sat + ' samples',
+    ].join('\n');
+    $('#imu').classList.remove('hide');
+  };
+  const imuPoll = async () => {
+    if (!writer) {
+      clearInterval(imuTimer);
+      imuTimer = null;
+      $('#imu-run').textContent = 'Start';
+      return;
+    }
+    try {
+      const r = await send('imu');
+      if (imu) {
+        imu.ms += +r.ms || 0;
+        imu.reports += +r.reports || 0;
+        imu.samples += +r.samples || 0;
+        imu.span += +r.ts_span || 0;
+        imu.gap = Math.max(imu.gap, +r.gap_max || 0);
+        imu.sat += +r.sat || 0;
+        ['peak_x', 'peak_y', 'peak_z'].forEach((k, i) => {
+          imu.peak[i] = Math.max(imu.peak[i], +r[k] || 0);
+        });
+        imuShow();
+      } else {
+        imu = { ms: 0, reports: 0, samples: 0, span: 0, gap: 0, sat: 0, peak: [0, 0, 0] };
+      }
+    } catch (e) {
+      setStatus(String(e.message || e), 'bad');
+    }
+  };
+  $('#imu-run').onclick = async () => {
+    if (!writer) { return; }
+    if (imuTimer) {
+      clearInterval(imuTimer);
+      imuTimer = null;
+      await imuPoll();
+      $('#imu-run').textContent = 'Start';
+      $('#imu-copy').disabled = !imu || !imu.ms;
+      return;
+    }
+    imu = null;
+    await imuPoll();	/* resets the puck's count */
+    imuTimer = setInterval(imuPoll, 250);
+    $('#imu-run').textContent = 'Stop';
+    $('#imu-copy').disabled = true;
+  };
+  $('#imu-copy').onclick = () => {
+    navigator.clipboard.writeText($('#imu').textContent)
+      .then(() => setStatus('Result copied', 'ok'))
+      .catch(() => setStatus('Could not copy the result', 'bad'));
+  };
+  $('#log-copy').onclick = () => {
+    navigator.clipboard.writeText($('#log').textContent)
+      .then(() => setStatus('Log copied', 'ok'))
+      .catch(() => setStatus('Could not copy the log', 'bad'));
+  };
+
+  /* describe() too if it failed on connect: the sliders and pickers were
+     never built, and the values alone have nothing to go in. */
+  $('#reload').onclick = () =>
+    (targets.length ? Promise.resolve() : describe()).then(load).then(loadChimes)
+      .catch(e => setStatus(String(e.message || e), 'bad'));
+
+  $('#defaults').onclick = async () => {
+    if (!confirm('Restore every setting to its default?')) { return; }
+    try { await send('defaults'); await load(); }
+    catch (e) { setStatus(String(e.message || e), 'bad'); }
+  };
+
+  if (!('serial' in navigator)) {
+    $('#empty').innerHTML =
+      'This browser cannot talk to serial devices.<br>Use Chrome, Edge or Firefox 151 or later.';
+    $('#connect').disabled = true;
+  } else {
+    /* The puck unplugged or rebooted: back to Connect, ready for the next. */
+    navigator.serial.addEventListener('disconnect', e => {
+      if (port && e.target === port) { disconnect('Puck disconnected'); }
+    });
+  }
+})();
+</script>

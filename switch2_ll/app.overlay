@@ -1,0 +1,165 @@
+/*
+ * Select Zephyr's open software link layer instead of Nordic's SoftDevice
+ * Controller.
+ *
+ * nrf52840.dtsi ships with:
+ *     chosen { zephyr,bt-hci = &bt_hci_sdc; }
+ *     bt_hci_sdc        (nordic,bt-hci-sdc)         status = "okay"
+ *     bt_hci_controller (zephyr,bt-hci-ll-sw-split) status = "disabled"
+ *
+ * The SDC is a binary blob, so its 7.5 ms connection-interval floor cannot be
+ * relaxed. The software controller is source we can patch, which is the entire
+ * reason for this port.
+ */
+
+/ {
+	chosen {
+		zephyr,bt-hci = &bt_hci_controller;
+	};
+};
+
+&bt_hci_sdc {
+	status = "disabled";
+};
+
+&bt_hci_controller {
+	status = "okay";
+};
+
+/*
+ * The Valve dongle's four HID interfaces.
+ *
+ * A real Steam Controller dongle exposes ONE HID interface per bond slot, and
+ * Steam treats each as an independent controller -- interface N owns slot N.
+ * That is also how pairing happens: Steam drives the control channel over
+ * feature reports (report IDs 0x01/0x02, 63 bytes) on these interfaces, and the
+ * resulting bond record is what the RF layer later beacons for. There is no
+ * over-the-air pairing, so without these four interfaces no controller can ever
+ * be bonded.
+ *
+ * in-report-size 64 covers the largest input report in PUCK_HID_DESC (0x45 is
+ * 0x2D=45 bytes, plus the report ID). 1 ms polling matches the dongle, which
+ * Steam's input path expects.
+ */
+/ {
+	hid_slot_0: hid_slot_0 {
+		compatible = "zephyr,hid-device";
+		label = "Steam Controller Puck 0";
+		protocol-code = "none";
+		in-report-size = <64>;
+		in-polling-period-us = <1000>;
+	};
+
+	hid_slot_1: hid_slot_1 {
+		compatible = "zephyr,hid-device";
+		label = "Steam Controller Puck 1";
+		protocol-code = "none";
+		in-report-size = <64>;
+		in-polling-period-us = <1000>;
+	};
+
+	hid_slot_2: hid_slot_2 {
+		compatible = "zephyr,hid-device";
+		label = "Steam Controller Puck 2";
+		protocol-code = "none";
+		in-report-size = <64>;
+		in-polling-period-us = <1000>;
+	};
+
+	hid_slot_3: hid_slot_3 {
+		compatible = "zephyr,hid-device";
+		label = "Steam Controller Puck 3";
+		protocol-code = "none";
+		in-report-size = <64>;
+		in-polling-period-us = <1000>;
+	};
+
+	/*
+	 * The Pro Controller interface, used INSTEAD of the four above when the
+	 * puck boots in Pro Controller mode.
+	 *
+	 * It needs an interrupt OUT endpoint, which the Steam interfaces do not
+	 * have: the console sends its handshake and subcommands (reports 0x01,
+	 * 0x10, 0x80) on the OUT pipe, and without one they would only ever
+	 * arrive as control-pipe SET_REPORTs -- which is not where a real Pro
+	 * Controller receives them.
+	 *
+	 * 1 ms polling matches what the Arduino build sets (setPollInterval(1)).
+	 */
+	hid_pro: hid_pro {
+		compatible = "zephyr,hid-device";
+		label = "Pro Controller";
+		protocol-code = "none";
+		in-report-size = <64>;
+		in-polling-period-us = <1000>;
+		out-report-size = <64>;
+		out-polling-period-us = <1000>;
+	};
+
+	/*
+	 * A plain boot-protocol MOUSE, carried alongside the Pro Controller.
+	 *
+	 * The Switch 2 supports USB mice, so the trackpads can drive one -- but
+	 * whether the console still binds a Pro Controller that has a mouse
+	 * sitting beside it is UNKNOWN. Adding an interface to a working device
+	 * is exactly what COMBO did, and Steam misbehaved with it. A console has
+	 * no reason to claim a mouse the way Steam claimed a gamepad, but that
+	 * was true of Steam too until it was tried.
+	 *
+	 * 4-byte report: buttons, dx, dy, wheel.
+	 */
+	hid_mouse: hid_mouse {
+		compatible = "zephyr,hid-device";
+		label = "Pair-Raught Mouse";
+		protocol-code = "mouse";
+		in-report-size = <4>;
+		in-polling-period-us = <8000>;
+	};
+};
+
+/*
+ * The USB console's send buffer. A full one throws bytes away rather than
+ * waiting, and the config page's longest reply, $fields, is about 3 KB: at
+ * the default 1 KB it lost pieces of itself and its end marker, so the page
+ * never built its sliders. Room for every reply at once, so no reply has to
+ * pace itself and nothing that prints ever waits.
+ */
+&board_cdc_acm_uart {
+	tx-fifo-size = <8192>;
+};
+
+/*
+ * Seeed XIAO nRF52840 (board target xiao_ble/nrf52840).
+ *
+ * LEDs, from the board DTS, active low. main.c turns them off through the
+ * led0/led1/led2 aliases, so the pins are not repeated here:
+ *   red   P0.26   green P0.30   blue P0.06
+ * The board's PWM instance sits on P0.17, which is none of those LEDs.
+ * CONFIG_PWM is left off, so that pin stays untouched.
+ *
+ * The only button is RESET, wired as nRESET on P0.18 (gpio-as-nreset in the
+ * board DTS). There is no gpio-keys / sw0 node, and this firmware does not
+ * read one. P0.18 must stay nRESET: the UF2 bootloader is entered by a
+ * double tap of that button.
+ *
+ * USB is zephyr_udc0 plus board_cdc_acm_uart from cdc_acm_serial.dtsi, the
+ * same nodes the Pro Micro overlay already uses. BLE is the software
+ * controller selected at the top of this file.
+ *
+ * Two board nodes must not stay enabled. The 2 MB QSPI NOR is status okay
+ * and its driver defaults on, which builds a second flash device beside the
+ * internal storage_partition NVS uses. The 802.15.4 node is also status
+ * okay and would be a second claimant on the radio the BLE controller and
+ * the raw RF link already share.
+ */
+&qspi {
+	status = "disabled";
+};
+
+&p25q16h {
+	status = "disabled";
+};
+
+&ieee802154 {
+	status = "disabled";
+};
